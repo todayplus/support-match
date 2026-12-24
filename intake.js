@@ -87,6 +87,8 @@ function places(t, add) {
   }
 }
 
+const SURNAME = /^(남궁|황보|제갈|선우|사공|서문|독고|[김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육맹제모탁국어은편용예경봉부태목형피감빈동호범좌팽승])/;
+
 /* ---------- 자격 ---------- */
 const TRAIT = {
   venture: [/벤처\s*기업\s*(확인|인증|등록|지정|선정)|벤처\s*(확인|인증)/g, /벤처기업(?!부|협회|인|센터|투자)/g],
@@ -110,6 +112,7 @@ function scan(raw, o) {
   const each = (re, f) => { let m, n = 0; re.lastIndex = 0; while ((m = re.exec(t)) && n++ < 300) { f(m); if (!m[0].length) re.lastIndex++; } };
   const label = (names, val, f, gap) => each(new RegExp("(?:" + loose(names) + ")" + (gap || "(?:\\s*\\([^)\\n]{0,24}\\))?\\s*(?:은|는|이|가)?") + SEP + "(?:" + val + ")", "g"), f);
 
+  { const co = new Set(); each(/\(주\)\s?([가-힣A-Za-z0-9&]{2,14}?)(?=[은는이가의를을\s\]).,]|$)|([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,13})\(주\)(?![가-힣])/gm, m => co.add(core(m[1] || m[2]))); out.multi = co.size >= 3; }
   /* 자료 날짜 */
   let dy = +(o.date || "").slice(0, 4) || 0;
   if (!dy) { const m = t.slice(0, 2500).match(/(20\d{2})\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}/); dy = m && +m[1] <= Y && +m[1] >= Y - 15 ? +m[1] : Y; }
@@ -121,8 +124,12 @@ function scan(raw, o) {
   });
   { const cnt = {}; each(/([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,15})\(주\)(?![가-힣])|(?:\(주\)|주식회사)\s?([가-힣A-Za-z0-9&]{2,16})|([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,15})\s(?:\(주\)|주식회사)(?!\s?[가-힣A-Za-z])/g, m => { const w = m[1] || m[2] || m[3], v = w.replace(/(은|는|이|가|의|를|을|와|과|에서|에|로)$/, x => w.length > 3 ? "" : x); if (/(사옥|공장|연구소|지점|지사)$/.test(v) || /^(및|주식|회사|의|는|copyright|all|ⓒ|tel|fax|\d+)$/i.test(v) || !/[가-힣]|[A-Za-z]{2}/.test(v)) return; (cnt[v] = cnt[v] || { n: 0, i: m.index, l: m[0].length }).n++; });
     Object.entries(cnt).sort((a, b) => b[1].n - a[1].n).slice(0, 2).forEach(([v, x], i) => add("name", v, quote(t, x.i, x.l), i ? .35 : Math.min(.7, .5 + x.n * .05))); }
-  label("대표자명|대표자|대표이사|대표", "([가-힣]{2,4})(?![가-힣])", m => { if (!/^(전화|이사|인사|인사말|소개|번호|메일|팩스|변경|주소|성명|제품|상품|사업|기업|는|및|브랜드|적인|성|명)$/.test(m[1])) add("who", m[1] + " 대표", quote(t, m.index, m[0].length), .75); }, "(?:\\s*\\([^)\\n]{0,10}\\))?");
-  each(/([가-힣]{2,4})\s*(?:\((\d{2})\))?\s*(?:대표이사|대표)(?![가-힣]*(적|제품|상품|번호|브랜드))/g, m => { if (/(는|은|의|한|인|및|현재|공동|각자|신임|회사|기업|이사|주식|여성|청년)$/.test(m[1])) return; add("who", m[1] + " 대표", quote(t, m.index, m[0].length), .55 * near(m.index)); if (m[2]) add("traits", +m[2] <= 39 ? "youth" : "senior", quote(t, m.index, m[0].length), .6 * near(m.index)); });
+  const person = v => /^[가-힣]{2,4}$/.test(v) && SURNAME.test(v) && !/(은|는|을|를|의|이다|으로|적인|하는|하고|에서|이사|회사|기업|제품|대표|소개|인사말|전화|주소|정보|현황|성명)$/.test(v);
+  const boss = (v, m, c) => { if (person(v)) add("who", v + " 대표", quote(t, m.index, m[0].length), c); };
+  label("대표자명|대표자|대표이사", "([가-힣]{2,4})(?![가-힣])", m => boss(m[1], m, .75), "(?:\\s*\\([^)\\n]{0,10}\\))?");
+  each(/대\s*표\s*[:：|]\s*([가-힣]{2,4})(?![가-힣])/g, m => boss(m[1], m, .75));
+  each(/([가-힣]{2,4})\s*(?:\((\d{2})\))?\s*(?:대표이사|대표)\s*(?:\((\d{2})\))?(?![가-힣]*(적|제품|상품|번호|브랜드))/g, m => { if (!person(m[1])) return; boss(m[1], m, .55 * near(m.index)); const age = m[2] || m[3]; if (age) add("traits", +age <= 39 ? "youth" : "senior", quote(t, m.index, m[0].length), .6 * near(m.index)); });
+  each(/([가-힣]{2,4})\s+(?:\(주\)|주식회사)?\s?([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,15})\s+대표(?=[\s"“”'’|,.(]|$)/g, m => { if (!person(m[1]) || /^(신임|공동|각자|현|전|창업|회사|부|총괄|영업|기술|및)$/.test(m[2])) return; boss(m[1], m, .66 * near(m.index)); if (m.index < 1500) add("name", m[2], quote(t, m.index, m[0].length), .66); });
 
   places(t, add);
 
@@ -131,7 +138,7 @@ function scan(raw, o) {
   const born = (m, a, c) => { const y = +m[a], mo = +m[a + 1] || 0, d = +m[a + 2] || 0; if (y < 1945 || iso(y, mo, d) > today) return; add("founded", iso(y, mo, d), quote(t, m.index, m[0].length) + (mo ? "" : " (연도만 확인)"), c * (mo ? 1 : .92)); };
   label("개업연월일|개업년월일|개업일자|개업일|회사성립연월일|법인설립일|설립연월일|설립년월일|설립일자|설립일|설립연도|설립년도|설립년월|창립일|창업일", DATE, m => { if (!NOTCO.test(around(t, m.index, 12, 0))) born(m, 1, /개업|성립/.test(m[0]) ? .95 : .9); });
   each(new RegExp("(?:^|\\n|\\|)[ ]*(?:설\\s*립|창\\s*립)" + SEP + DATE, "g"), m => born(m, 1, .85));
-  each(new RegExp(DATE + "(?:에|부터)?([^\\n.\\d]{0,22}?)(설립|창업|창립|문을 연|문을 열|출범|개업)", "g"), m => { if (NOTCO.test(m[4]) || /자본금|증자|목표|예정/.test(m[4]) || /^\s*(예정|목표|할|자본)/.test(t.slice(m.index + m[0].length))) return; born(m, 1, .8 * near(m.index)); });
+  each(new RegExp(DATE + "(?:에|부터)?([^\\n.\\d]{0,22}?)(설립|창업(?!도약|지원|패키지|기업|보육|선도|투자|주|자|진흥|교육|경진|대회|아이|초기|중심|사관|\\s*(?:도약|지원|패키지|기업|교육|경진))|창립|문을 연|문을 열|출범|개업)", "g"), m => { if (NOTCO.test(m[4]) || /자본금|증자|목표|예정/.test(m[4]) || /^\s*(예정|목표|할|자본)/.test(t.slice(m.index + m[0].length))) return; born(m, 1, .8 * near(m.index)); });
   each(/(?:since|est(?:ablished|\.)?|founded)\s*(?:in)?\s*((?:19|20)\d{2})/gi, m => born(Object.assign([m[0], m[1]], { index: m.index }), 1, .5));
   each(/(?:설립|창업|창립|업력)\s*(\d{1,2})\s*년\s*(?:차|째|을 맞|된)/g, m => { const y = dy - +m[1] + (/차|째/.test(m[0]) ? 1 : 0); add("founded", iso(y), quote(t, m.index, m[0].length) + " (햇수로 계산)", .42 * near(m.index)); });
 
@@ -144,8 +151,8 @@ function scan(raw, o) {
   /* 매출 */
   const S0 = "매\\s*출(?!원가|\\s*원가|총이익|\\s*총이익|채권|세금|처|이익|할인|비중|구성|\\s*성장률|액?\\s*증가율|\\s*대비)\\s*(?:액|고)?";
   const sale = (i, len, w, y, c) => { const v = eok(w); if (v > 0 && v < 1e6 && !(y > Y)) add("sales", v, quote(t, i, len), c, y || 0); };
-  const yearAt = (i, seg) => { const s = t.slice(Math.max(0, i - 44), i) + seg, m = [...s.matchAll(/(20\d{2})\s*(?:년(?!\s*(?:에\s*)?(?:설립|창업|창립))|[.)]|\s|$)|(지난\s*해|작년|전년도)(?!\s*(?:보다|대비|같은))|(올해|금년)/g)].pop(); return !m ? 0 : m[1] ? +m[1] : m[2] ? dy - 1 : dy; };
-  const doubt = (i, len, seg) => { const s = seg + t.slice(i + len, i + len + 22).split(/\n|매출|,|고\s/)[0], b = t.slice(Math.max(0, i - 16), i); return /목표|전망|예상|계획|기대|가이던스|추정|예정|넘어설|달성할|올릴/.test(s) ? .2 : /누적|상반기|하반기|분기|월\s*$|해외\s*$|수출\s*$/.test(b) || /누적|분기|상반기/.test(seg) ? .3 : 1; };
+  const yearAt = (i, seg) => { const s = t.slice(Math.max(0, i - 44), i).split("\n").pop() + seg, m = [...s.matchAll(/(20\d{2})\s*(?:년(?!\s*(?:에\s*)?(?:설립|창업|창립))|\)|\s*$)|(지난\s*해|작년|전년도)(?!\s*(?:보다|대비|같은))|(올해|금년)/g)].pop(); return !m ? 0 : m[1] ? +m[1] : m[2] ? dy - 1 : dy; };
+  const doubt = (i, len, seg) => { const s = seg + t.slice(i + len, i + len + 22).split(/\n|매출|,|고\s/)[0], b = t.slice(Math.max(0, i - 16), i); return /목표|전망|예상|계획|기대|가이던스|추정|예정|넘어설|달성할|올릴/.test(s) ? .2 : /누적|상반기|하반기|분기|월\s*$|해외\s*$|수출\s*$|가맹점|매장|업계|시장|그룹|모회사|계열/.test(b) || /누적|분기|상반기/.test(seg) ? .3 : 1; };
   each(new RegExp(S0 + "((?:(?!영업이익|순이익|자본금|투자|계약|\\n\\n)[\\s\\S]){0,60}?|\\s{1,8})(" + AMT + ")(?!\\s*(?:달러|불|대\\s*기업))", "g"), m => {
     if (!m[2] || /%/.test(m[2])) return; const i = m.index, y = yearAt(i, m[0].slice(0, m[0].length - m[2].length));
     sale(i, m[0].length, won(m[2]), y, (y ? .85 : .72) * doubt(i, m[0].length, m[1]) * (/\n/.test(m[1]) ? 1 : near(i)));
@@ -176,14 +183,14 @@ function scan(raw, o) {
   });
   for (const k in tag) add("inds", k, tag[k], .85);
   const size = Math.max(1, t.length / 3000), cnt = [];
-  for (const k in MX.INDS) { if (tag[k]) continue; const re = new RegExp(MX.INDS[k][1].source + (k === "mfg" ? "|제조|양산|생산\\s*(라인|시설|설비)" : ""), "g" + MX.INDS[k][1].flags.replace("g", "")); let m, n = 0, f = null; while ((m = re.exec(t)) && n < 200) { if (!m[0].length) { re.lastIndex++; continue; } n++; if (!f) f = m; } if (n >= 3 && n / size >= 1.2) cnt.push({ k, n, f }); }
-  cnt.sort((a, b) => b.n - a.n).slice(0, 3).forEach(x => add("inds", x.k, quote(t, x.f.index, x.f[0].length) + " (비슷한 말 " + x.n + "번)", x.n >= 6 ? .62 : .5));
+  for (const k in MX.INDS) { if (tag[k]) continue; const re = new RegExp(MX.INDS[k][1].source + (k === "mfg" ? "|제조|양산|생산\\s*(라인|시설|설비)" : ""), "g" + MX.INDS[k][1].flags.replace("g", "")); let m, n = 0, f = null; while ((m = re.exec(t)) && n < 200) { if (!m[0].length) { re.lastIndex++; continue; } if (out.multi && names.length && near(m.index) < 1) continue; n++; if (!f) f = m; } if (n >= 3 && n / size >= 1.2) cnt.push({ k, n, f }); }
+  cnt.sort((a, b) => b.n - a.n).slice(0, 3).forEach(x => add("inds", x.k, quote(t, x.f.index, x.f[0].length) + " (비슷한 말 " + x.n + "번)", out.multi && !names.length ? .4 : x.n >= 6 ? .62 : .5));
 
   /* 자격 */
   for (const k in TRAIT) TRAIT[k].forEach((re, lv) => each(re, m => {
     const s = clause(t, m.index, m[0].length, 16, 20);
     if (/협회|지원\s*(대상|사업|금)|우대|모집|육성\s*사업|가점|특허청장|유사\s*기업/.test(s)) return;
-    add("traits", k, quote(t, m.index, m[0].length), (/예정|추진|계획|목표|준비|앞두/.test(s) ? .25 : lv ? .5 : .82) * (names.length && lv ? near(m.index) : 1));
+    add("traits", k, quote(t, m.index, m[0].length), (/예정|추진|계획|목표|준비|앞두/.test(s) ? .25 : lv ? .5 : .82) * (names.length && (lv || out.multi) ? near(m.index) : out.multi && !names.length ? .55 : 1));
   }));
 
   /* 앞으로의 계획 → 필요한 지원 */
@@ -223,6 +230,7 @@ function merge(docs) {
     }
     let l = [...by.values()]; l.forEach(x => { x.from.sort((a, b) => b.c - a.c); x.c = Math.min(.99, x.c + (x.from.length - 1) * .06); });
     if (k === "region") { /* "경기"와 "경기 안산시"가 함께 있으면 자세한 쪽으로 */ l = l.filter(x => x.v.includes(" ") || !l.some(z => z.v.startsWith(x.v + " ") && z.c >= .5)); }
+    if (k === "region" && l.some(x => x.c >= .7)) l = l.filter(x => x.c >= .5);
     if (k === "founded") { const full = l.filter(x => !/연도만|햇수로/.test(x.from[0].q)); l = l.filter(x => full.includes(x) || !full.some(z => z.v.slice(0, 4) === x.v.slice(0, 4))); }
     l.sort((a, b) => k === "sales" ? (b.c >= .5) - (a.c >= .5) || (b.y || 0) - (a.y || 0) || b.c - a.c : b.c - a.c);
     (ONE.includes(k) ? one : many)[k] = ONE.includes(k) ? l.filter((x, i) => !i || x.c >= .2).slice(0, 4) : l.filter(x => x.c >= (k === "needs" ? .4 : .24)).slice(0, 10);
