@@ -5,6 +5,9 @@
  *              상세는 새 공고와 내용이 비어 있는 공고만 읽는다(첫 실행만 오래 걸림).
  *  · 소상공인24  소진공 누리집 '사업공고' 전 쪽 — 모두 sbiz24.kr 공고로 연결됨.
  *
+ *  · 중소벤처기업부  누리집 '사업공고'(최근 1년) 가운데 신청 중인 것. 위 두 곳에 이미 있으면 원문 주소만 이어 두고,
+ *              없는 것만 새로 넣는다. 본문이 짧아 첨부 공고문(hwpx)에서 지원 대상을 읽음.
+ *
  * 한 곳이 실패하면 그곳은 직전 데이터를 그대로 두고 sources.<곳>.error 에 까닭을 남긴다.
  * 수집 방식은 todayplus/semas-kosmes 의 수집기를 넓힌 것.
  */
@@ -14,7 +17,7 @@ import { pathToFileURL } from "node:url";
 
 const OUT = new URL("../data/notices.json", import.meta.url);
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
-const BIZ = "https://www.bizinfo.go.kr", SEMAS = "https://www.semas.or.kr";
+const BIZ = "https://www.bizinfo.go.kr", SEMAS = "https://www.semas.or.kr", MSS = "https://www.mss.go.kr", SPEED = +(process.env.SPEED || 1);
 const BUDGET_MS = +(process.env.BUDGET_MIN || 35) * 60e3;      // 상세 읽기에 쓰는 시간. 넘으면 나머지는 다음 실행에서
 const GAP_MS = +(process.env.GAP_MS || 2500), REST_MS = +(process.env.REST_MS || 300e3);   // 상세 한 건마다 쉬는 시간, 막혔을 때 쉬는 시간
 const TODAY = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -136,7 +139,74 @@ async function collectSemas() {
   return { items };
 }
 
-/* 두 곳에 함께 올라온 공고는 하나로 (기업마당 것을 남기고 소상공인24 주소를 덧붙임) */
+/* ---------- 중소벤처기업부 사업공고 ---------- */
+export function parseMssList(html) {
+  const items = html.split(/<tr\b[^>]*onclick="doBbsFView\(/).slice(1).map(x => {
+    const seg = x.slice(0, x.indexOf("</tr>") >= 0 ? x.indexOf("</tr>") : x.length).replace(/<td class="mobile">[\s\S]*$/, ""), dl = {};
+    for (const m of seg.matchAll(/<dt>([\s\S]*?)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)) dl[txt(m[1]).replace(/\s*:$/, "")] = txt(m[2]);
+    const t = (dl["신청기간"] || "").match(/(\d{4}-\d{2}-\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})?/), reg = (seg.match(/<td>\s*(\d{4})\.(\d{2})\.(\d{2})\s*<\/td>/) || []).slice(1).join("-");
+    return { no: (x.match(/^'310',\s*'(\d+)'/) || [])[1] || "", title: txt((seg.match(/class="pc-detail"[^>]*>([\s\S]*?)<\/a>/) || [])[1]), team: dl["담당부서"] || "", num: dl["공고번호"] || "", start: t ? t[1] : "", end: t ? t[2] || "" : "", reg };
+  });
+  return { items: items.filter(d => d.no && d.title), pages: +((html.match(/현재 페이지[\s\S]{0,80}?\d+\s*(?:<[^>]+>\s*)*\/\s*(?:<[^>]+>\s*)*(\d+)/) || [])[1] || 0) };
+}
+export function parseMssView(html) {
+  const body = dec((html.match(/<textarea id="editContents"[^>]*>([\s\S]*?)<\/textarea>/) || [])[1] || "");
+  const files = [...html.matchAll(/<span class="name">([\s\S]*?)<\/span>[\s\S]*?href="(\/common\/board\/Download\.do\?[^"]+)"/g)].map(m => ({ name: txt(m[1].replace(/<em>[\s\S]*?<\/em>/g, "")), url: MSS + dec(m[2]) }));
+  return { body: bodyText(body.replace(/<(style|script)[\s\S]*?<\/\1>/g, "")), files };
+}
+/* 공고문(hwpx)에서 '지원 대상'과 '지원 내용' 부분만 꺼냄. 못 찾으면 빈 값 */
+export function hwpxText(buf) {
+  let t = ""; for (let i = 0; i < 6; i++) { let x; try { x = unzipEntry(buf, `Contents/section${i}.xml`); } catch { break; } t += dec(x.replace(/<hp:(?:secPr|ctrl)\b[\s\S]*?<\/hp:(?:secPr|ctrl)>/g, "").replace(/<\/hp:p>/g, "\n").replace(/<[^>]+>/g, "")) + "\n"; if (t.length > 60000) break; }
+  return t.replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{2,}/g, "\n");
+}
+export function sections(t) {
+  const L = t.split("\n").map(x => x.trim()).filter(Boolean), bare = x => x.replace(/^[\s\d.ⅠⅡⅢⅣⅤⅥ가-하)(□■○●◦▷▶◆◇❍ㅇ\-–·*]{0,8}?(?=[가-힣])/, "").replace(/^[□■○●◦▷▶◆◇❍ㅇ\-–·*\s]+/, "").replace(/[\s()（）:：]/g, "");
+  const HEAD = /^[(（]?(지원|신청|모집|참여|선정|사업)?(대상|자격|요건)(및(신청|지원)?(자격|요건|대상|규모|조건))?(기업)?[)）]?/, GIVE = /^[(（]?(지원|사업)(내용|규모|사항|조건)/, STOP = /^[(（]?(지원|사업)?(내용|규모|절차|기간|방법|예산|일정|사항|제외)|^신청(기간|방법|제외|서류)|^(제외|추진|평가|선정|접수|문의|제출|유의|기타|협약|추진체계|사업개요)/;
+  const take = (re, max) => { for (let i = 0; i < L.length; i++) { const b = bare(L[i]); const m = b.match(re); if (!m || /제외|목차|·{4}|…{2}/.test(L[i]) || L[i].length > 260) continue; const out = [], rest = L[i].replace(/^.{0,30}?(대상|자격|요건|내용|규모|사항|조건)[)）]?\s*[:：]?\s*/, ""); if (rest.length > 6 && b.length > m[0].length + 4) out.push(rest);
+      for (let k = i + 1; k < L.length && out.join(" ").length < max && out.length < 14; k++) { const c = bare(L[k]); if ((STOP.test(c) || GIVE.test(c) && re === HEAD) && L[k].length < 60 || HEAD.test(c) && L[k].length < 24) { if (out.length) break; continue; } if (/^<|^\[?(표|그림|붙임|별첨)|^\d+$/.test(L[k])) continue; out.push(L[k]); }
+      const s = clip(out.join("\n"), max); if (s.replace(/\s/g, "").length > (re === HEAD ? 13 : 8) && /[가-힣]{3}/.test(s)) return s; } return ""; };
+  return { target: take(HEAD, 520), give: take(GIVE, 420) };
+}
+/* 같은 사업을 고쳐 올린 글은 제목에서 수정·변경 같은 말을 떼고 비교 */
+const mssKey = t => titleKey(t.replace(/\(\s*(변경|수정|연장|재공고|추가)[^)]*\)/g, "").replace(/(20\d\d)\s*년도/g, "$1년").replace(/공고\s*\((변경|수정|연장|추가)\)/g, "공고")).replace(/(시행|신규과제|참여기업|신규)?(변경|수정|모집|신청)*$/, "");
+const numOf = s => (String(s || "").replace(/\s/g, "").match(/(20\d\d)[-–—‐−](\d{1,4})/) || []).slice(1).map(Number).join("-");
+const grams = s => { const g = new Set(); for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2)); return g; };
+const alike = (a, b) => { const x = grams(a), y = grams(b); let n = 0; for (const g of x) if (y.has(g)) n++; return 2 * n / (x.size + y.size || 1); };
+/* 기업마당·소상공인24에 이미 있는 공고 찾기: 제목 → 공고번호 → 비슷한 제목(연도·차수·마감이 어긋나지 않을 때) */
+export function findSame(d, list) {
+  const k = mssKey(d.title), no = numOf(d.num), nums = t => (t.match(/20\d\d|\d+차|[상하]반기/g) || []).join(), ends = x => !d.end || !x.end || d.end === x.end;
+  const mine = list.filter(x => /중소벤처기업부/.test(x.dept) || x.src === "소상공인24");
+  return list.find(x => !/^\s*\[/.test(x.title) && mssKey(x.title) === k && ends(x))
+    || (no && mine.find(x => (x.files || []).concat(x.summary || "").some(f => /공고/.test(f) && [...String(f).replace(/\s/g, "").matchAll(/제?(20\d\d)[-–—‐−](\d{1,4})호/g)].some(m => +m[1] + "-" + +m[2] === no)) && alike(mssKey(x.title), k) > .4))
+    || mine.map(x => [alike(mssKey(x.title), k), x]).filter(([v, x]) => v >= (d.end && d.end === x.end ? .72 : .84) && nums(x.title) === nums(d.title) && ends(x)).sort((a, b) => b[0] - a[0]).map(v => v[1])[0];
+}
+async function collectMss(prevMap, others) {
+  const url = p => `${MSS}/site/smba/ex/bbs/List.do?cbIdx=310&pageIndex=${p}`, old = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), late = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  const raw = [], ids = new Set();
+  for (let p = 1; p <= 45; p++) {
+    const { items } = parseMssList(await get(url(p))), fresh = items.filter(x => !ids.has(x.no)); if (p === 1 && !items.length) throw new Error("1쪽에서 공고를 찾지 못함 — 화면 구조가 바뀌었을 수 있음");
+    if (!fresh.length) break; fresh.forEach(x => ids.add(x.no)); raw.push(...fresh); if (fresh.every(x => x.reg && x.reg < old)) break; await sleep(800 * SPEED);
+  }
+  /* 최신 글이 먼저 옴. 고쳐 올린 글에 신청 기간이 없으면 앞서 올린 글의 기간을 물려받음 */
+  const by = new Map(); for (const d of raw) { const k = mssKey(d.title), a = by.get(k); if (!a) by.set(k, d); else if (!a.end && d.end && a.reg >= d.reg) { a.start = a.start || d.start; a.end = d.end; } }
+  const live = [...by.values()].filter(d => (d.end ? d.end >= TODAY : d.reg >= late) && !/선정\s*(결과|기업\s*공고)|결과\s*(공고|안내|발표)|취소\s*공고|행정예고|입법예고/.test(d.title));
+  const items = [], same = []; let read = 0, fail = 0;
+  for (const d of live) {
+    const link = `${MSS}/site/smba/ex/bbs/View.do?cbIdx=310&bcIdx=${d.no}`, b = findSame(d, others); if (b) { same.push([b.id, link]); console.log("  겹침", d.title, "=", b.title); continue; }
+    const it = { id: "M" + d.no, src: "중소벤처기업부", title: d.title, field: "", dept: "중소벤처기업부", org: d.team, start: d.start, end: d.end, reg: d.reg, url: link, summary: "", method: "", contact: "", applyUrl: "", files: [] }, p = prevMap.get(it.id);
+    if (p && p.summary && p.title === it.title) for (const k of DET) it[k] = p[k];
+    else try {
+      await sleep(1500 * SPEED); const v = parseMssView(await get(link)); read++; it.files = v.files.map(f => f.name).slice(0, 6); it.summary = clip(v.body, 900);
+      const f = v.files.filter(f => /\.hwpx$/i.test(f.name) && !/서식|양식|별첨|신청서|FAQ|질의/.test(f.name)).sort((a, b) => /공고/.test(b.name) - /공고/.test(a.name))[0];
+      if (f && !/☞/.test(it.summary)) try { await sleep(800 * SPEED); const x = sections(hwpxText(await get(f.url, { bin: true, tries: 2 }))); if (x.target) it.summary = clip([it.summary, "☞ " + x.target, x.give ? "☞ " + x.give : "", "※ 첨부된 공고문에서 읽은 내용입니다"].filter(Boolean).join("\n\n"), 2000); } catch (e) { console.warn("  공고문 읽기 실패", d.title, e.message); }
+    } catch (e) { fail++; console.warn("  상세 실패", d.title, e.message); }
+    items.push(it); console.log("  새로 추가", it.id, it.title, "|", (it.summary.split("☞")[1] || "대상 못 읽음").trim().replace(/\s+/g, " ").slice(0, 160));
+  }
+  console.log(`중기부: 목록 ${raw.length}건, 신청 중 ${live.length}건, 이미 있던 것 ${same.length}건, 상세 ${read}건 읽음`);
+  return { items, same, detail: { seen: live.length, same: same.length, fail } };
+}
+
+/* 여러 곳에 함께 올라온 공고는 하나로 (기업마당 것을 남기고 소상공인24·중기부 주소를 덧붙임) */
 export const titleKey = s => s.replace(/^\s*\[[^\]]*\]/, "").replace(/((변경|수정|추가|연장|재|모집|신청)\s*)*공고(문)?/g, "").replace(/[^가-힣a-zA-Z0-9]/g, "").toLowerCase();
 export function merge(biz, semas) {
   const by = new Map(biz.map(d => [titleKey(d.title), d])), out = biz.slice();
@@ -146,10 +216,10 @@ export function merge(biz, semas) {
 
 async function main() {
   const prev = (() => { try { return JSON.parse(fs.readFileSync(OUT, "utf8")); } catch { return { items: [], sources: {} }; } })();
-  const prevMap = new Map(prev.items.map(d => [d.id, d])), sources = {}, got = {};
-  for (const [key, label, fn] of [["biz", "기업마당", () => collectBiz(prevMap)], ["semas", "소상공인24", collectSemas]]) {
+  const prevMap = new Map(prev.items.map(d => [d.id, d])), sources = {}, got = {}; let same = null;
+  for (const [key, label, fn] of [["biz", "기업마당", () => collectBiz(prevMap)], ["semas", "소상공인24", collectSemas], ["mss", "중소벤처기업부", () => collectMss(prevMap, merge(got.biz, got.semas))]]) {
     const t0 = Date.now(), at = () => new Date().toISOString();
-    try { const r = await fn(); got[key] = r.items; sources[key] = { ok: true, at: at(), count: r.items.length, ...(r.detail ? { detail: r.detail } : {}), ms: Date.now() - t0 }; }
+    try { const r = await fn(); got[key] = r.items; if (r.same) same = r.same; sources[key] = { ok: true, at: at(), count: r.items.length, ...(r.detail ? { detail: r.detail } : {}), ms: Date.now() - t0 }; }
     catch (e) {
       got[key] = prev.items.filter(d => d.src === label && (!d.end || d.end >= TODAY));
       const p = (prev.sources || {})[key] || {};
@@ -158,7 +228,8 @@ async function main() {
     }
     console.log(`${label}: ${got[key].length}건`);
   }
-  const items = merge(got.biz, got.semas).map(d => ({ ...d, first: (prevMap.get(d.id) || {}).first || TODAY })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const mss = new Map(same || prev.items.filter(d => d.mss).map(d => [d.id, d.mss]));   // 이번에 중기부를 못 읽었으면 지난번에 이어 둔 주소를 씀
+  const items = merge(got.biz, got.semas).concat(got.mss).map(d => ({ ...d, ...(mss.has(d.id) ? { mss: mss.get(d.id) } : {}), first: (prevMap.get(d.id) || {}).first || TODAY })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (!items.length || !Object.values(sources).some(s => s.ok)) { console.error("모두 실패 — 기존 파일을 그대로 둡니다"); process.exit(1); }
   fs.mkdirSync(new URL("../data/", import.meta.url), { recursive: true });
   /* 공고 하나를 한 줄로 — 저장소에는 바뀐 줄만 쌓임 */

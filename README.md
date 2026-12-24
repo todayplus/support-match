@@ -41,6 +41,7 @@ GitHub Actions가 매일 05:43, 13:37(한국 시각)에 `tools/collect.mjs`를 �
 |---|---|
 | 기업마당 | 진행 중인 공고 전체 엑셀 + 새 공고의 상세 화면. 중진공과 지자체 공고 포함 |
 | 소상공인24 | 소진공 누리집의 사업공고 전체 |
+| 중소벤처기업부 | 누리집 사업공고 가운데 신청 중인 것. 위 두 곳에 있는 공고는 원문 주소만 이어 두고, 없는 것만 추가. 신청 기간이 적혀 있지 않은 글은 올라온 지 60일까지만 보여 줌 |
 
 한 곳에서 실패하면 그곳은 지난번 자료를 그대로 둡니다. 첫 수집은 공고 상세를 모두 읽어 30분 넘게 걸릴 수 있고, 다 못 읽은 것은 다음 차례에 이어 읽습니다.
 
@@ -56,4 +57,5 @@ GitHub Actions가 매일 05:43, 13:37(한국 시각)에 `tools/collect.mjs`를 �
 | `tools/page-reader-worker.js` | 주소 읽기 워커 (선택) |
 | `tools/collect.mjs` | 공고 수집기 |
 | `tools/test.mjs` | 판정 규칙 시험 (`node tools/test.mjs`). 규칙을 고치면 꼭 돌립니다 |
+| `tools/test-collect.mjs` | 수집기 시험 (`node tools/test-collect.mjs`) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | 앱 설치 |

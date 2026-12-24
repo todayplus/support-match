@@ -1,0 +1,20 @@
+/* 수집기의 글 해석 시험:  node tools/test-collect.mjs */
+import { parseMssList, parseMssView, sections, findSame } from "./collect.mjs";
+let n = 0, bad = 0; const eq = (m, a, b) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) { bad++; console.log("✗", m, "\n  결과", JSON.stringify(a), "\n  기대", JSON.stringify(b)); } };
+const row = (no, t, team, num, term, reg) => `<tr class="" style="cursor: pointer;" onclick="doBbsFView('310','${no}','16010100','${no}');" title="${t}"> <td> 2241 </td> <td class="subject"> <a class="pc-detail" href="#view" title="${t}"> ${t} </a> <div class="tableInfoBox"> <dl> <dt>담당부서</dt> <dd> ${team} </dd> </dl> <dl> <dt>공고번호</dt> <dd> ${num} </dd> </dl> ${term ? `<dl> <dt>신청기간</dt> <dd> ${term} </dd> </dl>` : ""} </div> </td> <td class="attached-files"></td> <td>${reg}</td> <td>239</td> <td class="mobile"> <a href="#">${t}</a> </td> </tr>`;
+const L = parseMssList(`<table><tbody>${row("1073588", "2027년 모두의 창업 멘토기관 모집 수정공고", "청년정책과", "제2026-696호", "", "2026.12.24")}${row("1073477", "2027년도 5극3특 성장엔진 &amp; 사업화", "지역혁신정책과", "제2026–682호", "2027-01-11 ~ 2027-01-22", "2026.12.21")}</tbody></table>`).items;
+eq("목록", L, [{ no: "1073588", title: "2027년 모두의 창업 멘토기관 모집 수정공고", team: "청년정책과", num: "제2026-696호", start: "", end: "", reg: "2026-12-24" }, { no: "1073477", title: "2027년도 5극3특 성장엔진 & 사업화", team: "지역혁신정책과", num: "제2026–682호", start: "2027-01-11", end: "2027-01-22", reg: "2026-12-21" }]);
+eq("상세", parseMssView(`<textarea id="editContents" style="display: none;">&lt;br /&gt; 붙임과 같이 공고합니다.&lt;br /&gt;&amp;nbsp;신청 바랍니다.</textarea><li><span class="name">공고문.hwpx <em>[97 KB]</em></span><a href="javascript:void(0);">바로보기</a> <a href="/common/board/Download.do?bcIdx=1&amp;streFileNm=a.hwpx">`), { body: "붙임과 같이 공고합니다.\n신청 바랍니다.", files: [{ name: "공고문.hwpx", url: "https://www.mss.go.kr/common/board/Download.do?bcIdx=1&streFileNm=a.hwpx" }] });
+const doc = `중소벤처기업부 공고\n1. 사업개요\n □ 사업목적 : 지역 기업 육성\n2. 지원대상\n ㅇ 비수도권 소재 중소기업 중 업력 7년 이내 제조기업\n - 공장등록증 보유\n3. 지원내용\n ㅇ 사업화 자금 최대 3억원\n4. 신청기간 및 방법\n ㅇ 2027.1.11까지`;
+eq("공고문 구역", sections(doc), { target: "ㅇ 비수도권 소재 중소기업 중 업력 7년 이내 제조기업\n- 공장등록증 보유", give: "ㅇ 사업화 자금 최대 3억원" });
+eq("공고문 한 줄", sections("□ 신청대상 : 창업 3년 이내 소상공인 및 예비창업자\n□ 지원내용 : 교육과 멘토링 제공, 바우처 지급\n□ 신청기간 : 1월").target, "창업 3년 이내 소상공인 및 예비창업자");
+const B = (id, title, end, more = {}) => ({ id, title, end, dept: "중소벤처기업부", src: "기업마당", files: [], summary: "", ...more });
+const list = [B("a", "2027년 5극3특 성장엔진 사업화 지원사업 신규과제 모집 공고", "2027-01-22"), B("b", "2027년 중소기업 정책자금 융자계획 공고", "2027-12-31", { files: ["융자계획_공고(제2026-686호).hwpx"] }), B("c", "2026년 중소기업 정책자금 융자계획 변경 공고", "2026-12-31"), B("d", "소상공인 경영안정 바우처 지원사업 시행 수정 공고", "2026-12-31"), B("e", "[전북] 2027년 스마트공장 구축지원사업 공고", "", { dept: "전북특별자치도" }), B("f", "2027년 1차 창업성장기술개발사업 시행계획 공고", "2027-02-10")];
+const same = (title, num, end) => (findSame({ title, num, end }, list) || {}).id || "";
+eq("겹침: 낱말이 조금 다름", same("2027년도 5극3특 성장엔진 사업화 지원사업 모집공고", "제2026–682호", "2027-01-22"), "a");
+eq("겹침: 연도로 가림", same("2027년도 중소기업 정책자금 융자계획 공고", "제2026-686호", ""), "b");
+eq("겹침: 지난해 것", same("2026년도 중소기업 정책자금 융자계획 변경공고", "제2026-600호", ""), "c");
+eq("겹침: 괄호 제목", same("｢소상공인 경영안정 바우처 지원사업｣ 시행 수정 공고", "중소벤처기업부 공고 제2026–673호", "2026-12-31"), "d");
+eq("안 겹침: 지자체의 같은 이름", same("2027년 스마트공장 구축지원사업 모집 수정 공고", "제2026-695호", ""), "");
+eq("안 겹침: 차수가 다름", same("2027년 2차 창업성장기술개발사업 시행계획 공고", "제2027-10호", ""), "");
+console.log(`수집기 시험 ${n}개 중 실패 ${bad}`); process.exit(bad ? 1 : 0);
