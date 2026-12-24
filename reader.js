@@ -134,7 +134,8 @@ async function url(s, say, worker) {
     for (const x of a.links) { let v; try { v = new URL(x.h, u.href); } catch { continue; } const key = v.href.replace(/#.*/, "").replace(/\/$/, ""); if (host(v.hostname) !== host(u.hostname) || seen.has(key) || /\.(jpe?g|png|gif|zip|mp4|svg|webp)$/i.test(v.pathname) || !(ABOUT.test(x.t) || ABOUT.test(v.pathname))) continue; seen.add(key); l.push({ u: key, t: x.t }); }
     const rank = x => /개요|소개|about|overview|company/i.test(x.t + x.u) ? 0 : /연혁|history/i.test(x.t + x.u) ? 1 : /인증|특허|certif/i.test(x.t + x.u) ? 2 : 3, four = l.sort((x, y) => rank(x) - rank(y)).slice(0, 5); let n = 0;
     if (four.length) { say("회사소개 " + four.length + "쪽 읽는 중"); (await Promise.allSettled(four.map(x => grab(x.u, worker)))).forEach(r => { if (r.status === "fulfilled") { n++; out.push(r.value.text); } else miss++; }); }
-    return { text: out.join("\n\n"), title: a.title, home, note: "첫 화면" + (n ? "과 안쪽 " + n + "쪽을 읽었습니다" : "만 읽었습니다") + (miss ? ". " + miss + "쪽은 읽지 못했습니다" : "") };
+    const all = out.join(""), ko = (all.match(/[가-힣]/g) || []).length, en = !ko || ko < (all.match(/[A-Za-z]/g) || []).length * .06;
+    return { text: out.join("\n\n"), title: a.title, home, note: (en ? "외국어 화면으로 열렸습니다. 한국어 화면의 주소를 넣어 보세요. " : "") + "첫 화면" + (n ? "과 안쪽 " + n + "쪽을 읽었습니다" : "만 읽었습니다") + (miss ? ". " + miss + "쪽은 읽지 못했습니다" : "") };
   }
   if (a.text.replace(/\s/g, "").length < 60) bad("글자를 찾지 못했습니다");
   return { text: a.text, title: a.title, home, note: "" };

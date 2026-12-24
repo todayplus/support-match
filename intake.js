@@ -55,10 +55,12 @@ function places(t, add) {
   const seen = []; let m;
   const re = new RegExp("(^|[^가-힣])" + SIDO_RE + "(?=[^가-힣]|[가-힣]{1,4}[시군구]|에|의|내)", "g");
   const hit = (i, len, a, g, addr) => {
-    const before = t.slice(Math.max(0, i - 48), i), line = before.slice(before.lastIndexOf("\n\n") + 1), after = t.slice(i + len, i + len + 26);
+    let c0 = 0;
+    const before = t.slice(Math.max(0, i - 48), i), cut = before.split("\n"), line = /[^\s|:·\-]/.test(cut[cut.length - 1]) || cut.length < 2 ? cut[cut.length - 1] : (cut.filter(x => /[^\s|]/.test(x)).pop() || ""), after = t.slice(i + len, i + len + 26);
     if (/세무서|관할|은행|발급기관/.test(before.slice(-46)) && !/본사|본점|사업장\s*소재지/.test(before.slice(-14))) return;
     if (/^\s*(특별시|광역시|도|시|군|구)?\s*(시?청|군청|구청|도지사|시장|군수|테크노파크|대학|경찰|신용보증|교육청|상공회의소|병원|경제진흥|창조경제|의회|세무서|지방|신보)/.test(after)) return;
-    const b = last(BRANCH, line), h = last(MAIN, line); let c = addr ? .7 : .3, more = false;
+    if (!addr && /^[^\n]{0,24}(선정|우수\s*기업|유망\s*기업|수상|표창|지정|인증|협약|박람회|전시|대회|공모)/.test(after)) c0 = .15;
+    const b = last(BRANCH, line), h = last(MAIN, line); let c = c0 || (addr ? .7 : .3), more = false; if (c0) return void seen.push({ i, v: g ? a + " " + g : a, c, more, addr, q: quote(t, i, len + 6) });
     const tail = after.slice(0, 22);
     if (h >= 0 && h > b) c = addr ? .92 : .85; else if (b >= 0 && b > h && line.length - b < 26) { more = true; c = addr ? .8 : .6; }
     else if (/^[^.\n]{0,10}(에\s*)?(본사|본점|소재|위치|둥지|자리)/.test(tail)) c = .82;
@@ -117,7 +119,7 @@ function scan(raw, o) {
     const v = m[1].replace(/^\s*\([^)]*\)\s*[:：]?/, "").split(/\s{2,}|대표|사업자|설립|전화|주소|업종|업태|[,;/]|\d{3}-/)[0].replace(/주식회사|\(주\)|유한회사/g, " ").replace(/\s+/g, " ").trim();
     if (/^[가-힣A-Za-z0-9&.\- ]{2,24}$/.test(v) && !/^(및|은|는|을|의|변경|등록|정보|소개|검색)/.test(v)) add("name", v, quote(t, m.index, m[0].length), .85);
   });
-  { const cnt = {}; each(/(?:\(주\)|주식회사)\s?([가-힣A-Za-z0-9&]{2,16})|([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,15})\s?(?:\(주\)|주식회사)(?!\s?[가-힣A-Za-z])/g, m => { const v = (m[1] || m[2]).replace(/(은|는|이|가|의|를|을|와|과|에서|에|로)$/, x => (m[1] || m[2]).length > 3 ? "" : x); if (/^(및|주식|회사|의|는|copyright|all|ⓒ|tel|fax|\d+)$/i.test(v) || !/[가-힣]|[A-Za-z]{2}/.test(v)) return; (cnt[v] = cnt[v] || { n: 0, i: m.index, l: m[0].length }).n++; });
+  { const cnt = {}; each(/([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,15})\(주\)(?![가-힣])|(?:\(주\)|주식회사)\s?([가-힣A-Za-z0-9&]{2,16})|([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,15})\s(?:\(주\)|주식회사)(?!\s?[가-힣A-Za-z])/g, m => { const w = m[1] || m[2] || m[3], v = w.replace(/(은|는|이|가|의|를|을|와|과|에서|에|로)$/, x => w.length > 3 ? "" : x); if (/(사옥|공장|연구소|지점|지사)$/.test(v) || /^(및|주식|회사|의|는|copyright|all|ⓒ|tel|fax|\d+)$/i.test(v) || !/[가-힣]|[A-Za-z]{2}/.test(v)) return; (cnt[v] = cnt[v] || { n: 0, i: m.index, l: m[0].length }).n++; });
     Object.entries(cnt).sort((a, b) => b[1].n - a[1].n).slice(0, 2).forEach(([v, x], i) => add("name", v, quote(t, x.i, x.l), i ? .35 : Math.min(.7, .5 + x.n * .05))); }
   label("대표자명|대표자|대표이사|대표", "([가-힣]{2,4})(?![가-힣])", m => { if (!/^(전화|이사|인사|인사말|소개|번호|메일|팩스|변경|주소|성명|제품|상품|사업|기업|는|및|브랜드|적인|성|명)$/.test(m[1])) add("who", m[1] + " 대표", quote(t, m.index, m[0].length), .75); }, "(?:\\s*\\([^)\\n]{0,10}\\))?");
   each(/([가-힣]{2,4})\s*(?:\((\d{2})\))?\s*(?:대표이사|대표)(?![가-힣]*(적|제품|상품|번호|브랜드))/g, m => { if (/(는|은|의|한|인|및|현재|공동|각자|신임|회사|기업|이사|주식|여성|청년)$/.test(m[1])) return; add("who", m[1] + " 대표", quote(t, m.index, m[0].length), .55 * near(m.index)); if (m[2]) add("traits", +m[2] <= 39 ? "youth" : "senior", quote(t, m.index, m[0].length), .6 * near(m.index)); });
@@ -127,9 +129,10 @@ function scan(raw, o) {
   /* 설립일 */
   const NOTCO = /공장|연구소|연구센터|지사|지점|(중국|미국|베트남|일본|인도|해외|현지|유럽|독일|태국|싱가포르|상해|북미).{0,8}법인|자회사|합작|재단|노조|협회|지부|센터|사무소|대리점|학교|대학/;
   const born = (m, a, c) => { const y = +m[a], mo = +m[a + 1] || 0, d = +m[a + 2] || 0; if (y < 1945 || iso(y, mo, d) > today) return; add("founded", iso(y, mo, d), quote(t, m.index, m[0].length) + (mo ? "" : " (연도만 확인)"), c * (mo ? 1 : .92)); };
-  label("개업연월일|개업년월일|개업일자|개업일|회사성립연월일|법인설립일|설립연월일|설립년월일|설립일자|설립일|설립연도|설립년도|설립년월|창립일|창업일|설립", DATE, m => { if (!NOTCO.test(around(t, m.index, 12, 0))) born(m, 1, /개업|성립/.test(m[0]) ? .95 : .9); });
+  label("개업연월일|개업년월일|개업일자|개업일|회사성립연월일|법인설립일|설립연월일|설립년월일|설립일자|설립일|설립연도|설립년도|설립년월|창립일|창업일", DATE, m => { if (!NOTCO.test(around(t, m.index, 12, 0))) born(m, 1, /개업|성립/.test(m[0]) ? .95 : .9); });
+  each(new RegExp("(?:^|\\n|\\|)[ ]*(?:설\\s*립|창\\s*립)" + SEP + DATE, "g"), m => born(m, 1, .85));
   each(new RegExp(DATE + "(?:에|부터)?([^\\n.\\d]{0,22}?)(설립|창업|창립|문을 연|문을 열|출범|개업)", "g"), m => { if (NOTCO.test(m[4]) || /자본금|증자|목표|예정/.test(m[4]) || /^\s*(예정|목표|할|자본)/.test(t.slice(m.index + m[0].length))) return; born(m, 1, .8 * near(m.index)); });
-  each(/(?:since|est(?:ablished|\.)?|founded)\s*(?:in)?\s*((?:19|20)\d{2})/gi, m => born([m[0], m[1]], 1, .5));
+  each(/(?:since|est(?:ablished|\.)?|founded)\s*(?:in)?\s*((?:19|20)\d{2})/gi, m => born(Object.assign([m[0], m[1]], { index: m.index }), 1, .5));
   each(/(?:설립|창업|창립|업력)\s*(\d{1,2})\s*년\s*(?:차|째|을 맞|된)/g, m => { const y = dy - +m[1] + (/차|째/.test(m[0]) ? 1 : 0); add("founded", iso(y), quote(t, m.index, m[0].length) + " (햇수로 계산)", .42 * near(m.index)); });
 
   /* 인원 */
@@ -143,7 +146,7 @@ function scan(raw, o) {
   const sale = (i, len, w, y, c) => { const v = eok(w); if (v > 0 && v < 1e6 && !(y > Y)) add("sales", v, quote(t, i, len), c, y || 0); };
   const yearAt = (i, seg) => { const s = t.slice(Math.max(0, i - 44), i) + seg, m = [...s.matchAll(/(20\d{2})\s*(?:년(?!\s*(?:에\s*)?(?:설립|창업|창립))|[.)]|\s|$)|(지난\s*해|작년|전년도)(?!\s*(?:보다|대비|같은))|(올해|금년)/g)].pop(); return !m ? 0 : m[1] ? +m[1] : m[2] ? dy - 1 : dy; };
   const doubt = (i, len, seg) => { const s = seg + t.slice(i + len, i + len + 22).split(/\n|매출|,|고\s/)[0], b = t.slice(Math.max(0, i - 16), i); return /목표|전망|예상|계획|기대|가이던스|추정|예정|넘어설|달성할|올릴/.test(s) ? .2 : /누적|상반기|하반기|분기|월\s*$|해외\s*$|수출\s*$/.test(b) || /누적|분기|상반기/.test(seg) ? .3 : 1; };
-  each(new RegExp(S0 + "((?:(?!영업이익|순이익|자본금|투자|계약|\\n\\n)[\\s\\S]){0,60}?)(" + AMT + ")(?!\\s*(?:달러|불|대\\s*기업))", "g"), m => {
+  each(new RegExp(S0 + "((?:(?!영업이익|순이익|자본금|투자|계약|\\n\\n)[\\s\\S]){0,60}?|\\s{1,8})(" + AMT + ")(?!\\s*(?:달러|불|대\\s*기업))", "g"), m => {
     if (!m[2] || /%/.test(m[2])) return; const i = m.index, y = yearAt(i, m[0].slice(0, m[0].length - m[2].length));
     sale(i, m[0].length, won(m[2]), y, (y ? .85 : .72) * doubt(i, m[0].length, m[1]) * (/\n/.test(m[1]) ? 1 : near(i)));
     /* "2023년 6.6억에서 2024년 3.7억, 2025년에는 3.3억" 처럼 해마다 적은 문장 */
@@ -163,7 +166,7 @@ function scan(raw, o) {
   });
 
   /* 규모 */
-  label("기업규모|기업구분|기업형태|기업유형|기업분류", "[^\\n]{0,10}?(소상공인|소기업|중기업|중견기업)", m => add("size", { 소상공인: "micro", 소기업: "small", 중기업: "mid", 중견기업: "large" }[m[1]], quote(t, m.index, m[0].length), .9));
+  label("기업규모|기업구분|기업형태|기업유형|기업분류", "[^\\n]{0,10}?(소상공인|(?<!중)소기업|중기업|중견기업)", m => add("size", { 소상공인: "micro", 소기업: "small", 중기업: "mid", 중견기업: "large" }[m[1]], quote(t, m.index, m[0].length), .9));
   each(/중\s*[·.]?\s*소기업[^\n]{0,10}확\s*인\s*서[\s\S]{0,400}?(소기업\s*\(\s*소상공인\s*\)|소상공인|소기업|중기업)/g, m => add("size", /소상공인/.test(m[1]) ? "micro" : m[1] === "소기업" ? "small" : "mid", quote(t, m.index + m[0].length - m[1].length, m[1].length), .95));
 
   /* 업종 */
