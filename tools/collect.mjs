@@ -152,7 +152,9 @@ export function parseMssList(html) {
 export function parseMssView(html) {
   const body = dec((html.match(/<textarea id="editContents"[^>]*>([\s\S]*?)<\/textarea>/) || [])[1] || "");
   const files = [...html.matchAll(/<span class="name">([\s\S]*?)<\/span>[\s\S]*?href="(\/common\/board\/Download\.do\?[^"]+)"/g)].map(m => ({ name: txt(m[1].replace(/<em>[\s\S]*?<\/em>/g, "")), url: MSS + dec(m[2]) }));
-  return { body: bodyText(body.replace(/<(style|script)[\s\S]*?<\/\1>/g, "")), files };
+  const more = { middot: "·", rarr: "→", ndash: "–", mdash: "—", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", bull: "•", sim: "~", times: "×" };
+  const b = bodyText(body.replace(/<(style|script)[\s\S]*?<\/\1>/g, "")).replace(/&(\w+);/g, (m, k) => more[k] || " ").replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{2,}/g, "\n").trim();
+  return { body: b, files };
 }
 /* 공고문(hwpx)에서 '지원 대상'과 '지원 내용' 부분만 꺼냄. 못 찾으면 빈 값 */
 export function hwpxText(buf) {
@@ -161,11 +163,18 @@ export function hwpxText(buf) {
 }
 export function sections(t) {
   const L = t.split("\n").map(x => x.trim()).filter(Boolean), bare = x => x.replace(/^[\s\d.ⅠⅡⅢⅣⅤⅥ가-하)(□■○●◦▷▶◆◇❍ㅇ\-–·*]{0,8}?(?=[가-힣])/, "").replace(/^[□■○●◦▷▶◆◇❍ㅇ\-–·*\s]+/, "").replace(/[\s()（）:：]/g, "");
-  const HEAD = /^[(（]?(지원|신청|모집|참여|선정|사업)?(대상|자격|요건)(및(신청|지원)?(자격|요건|대상|규모|조건))?(기업)?[)）]?/, GIVE = /^[(（]?(지원|사업)(내용|규모|사항|조건)/, STOP = /^[(（]?(지원|사업)?(내용|규모|절차|기간|방법|예산|일정|사항|제외)|^신청(기간|방법|제외|서류)|^(제외|추진|평가|선정|접수|문의|제출|유의|기타|협약|추진체계|사업개요)/;
+  const HEAD = /^[(（]?(지원|신청|모집|참여|선정|사업)?(대상|자격|요건)(및(신청|지원)?(자격|요건|대상|규모|조건))?(기업)?[)）]?/, GIVE = /^[(（]?(지원|사업)(내용|사항)/, STOP = /^[(（]?(지원|사업)?(대상|내용|규모|조건|절차|기간|방법|예산|일정|사항|제외)|^신청(기간|방법|제외|서류)|^(제외|추진|평가|선정|접수|문의|제출|유의|기타|협약|추진체계|사업개요)/;
   const take = (re, max) => { for (let i = 0; i < L.length; i++) { const b = bare(L[i]); const m = b.match(re); if (!m || /제외|목차|·{4}|…{2}/.test(L[i]) || L[i].length > 260) continue; const out = [], rest = L[i].replace(/^.{0,30}?(대상|자격|요건|내용|규모|사항|조건)[)）]?\s*[:：]?\s*/, ""); if (rest.length > 6 && b.length > m[0].length + 4) out.push(rest);
-      for (let k = i + 1; k < L.length && out.join(" ").length < max && out.length < 14; k++) { const c = bare(L[k]); if ((STOP.test(c) || GIVE.test(c) && re === HEAD) && L[k].length < 60 || HEAD.test(c) && L[k].length < 24) { if (out.length) break; continue; } if (/^<|^\[?(표|그림|붙임|별첨)|^\d+$/.test(L[k])) continue; out.push(L[k]); }
+      for (let k = i + 1; k < L.length && out.join(" ").length < max && out.length < 14; k++) { const c = bare(L[k]); if ((STOP.test(c) || GIVE.test(c) && re === HEAD) && (L[k].length < 60 || /^[^가-힣]{0,6}[가-힣 ]{2,10}\s*[:：]/.test(L[k])) || HEAD.test(c) && L[k].length < 24) { if (out.length) break; continue; } if (/^<|^\[?(표|그림|붙임|별첨)|^\d+$/.test(L[k])) continue; out.push(L[k]); }
       const s = clip(out.join("\n"), max); if (s.replace(/\s/g, "").length > (re === HEAD ? 13 : 8) && /[가-힣]{3}/.test(s)) return s; } return ""; };
   return { target: take(HEAD, 520), give: take(GIVE, 420) };
+}
+/* 목록에 신청 기간이 없으면 본문·공고문에서 찾음: '신청기간 : 2026년 12월 2일(수) ~ 23일(수)' */
+export function period(t) {
+  const D = "(20\\d\\d)\\s*[년.\\-]\\s*(\\d{1,2})\\s*[월.\\-]\\s*(\\d{1,2})", E = "(?:(20\\d\\d)\\s*[년.\\-]\\s*)?(?:(\\d{1,2})\\s*[월.\\-]\\s*)?(\\d{1,2})\\s*(?:일|\\.|\\(|$)";
+  const all = [...t.replace(/['‘’](\d\d)\s*[.년]/g, "20$1.").matchAll(new RegExp("(신청|접수|모집)[^\\n~]{0,14}(?:기간|일정)[^\\d~]{0,14}" + D + "[^~\\n]{0,24}~\\s*" + E, "g"))].map(m => {
+    const z = v => String(v).padStart(2, "0"), y = m[5] || (m[6] && +m[6] < +m[3] ? +m[2] + 1 : m[2]); return { start: `${m[2]}-${z(m[3])}-${z(m[4])}`, end: `${y}-${z(m[6] || m[3])}-${z(m[7])}` }; }).filter(x => x.end >= x.start && !isNaN(Date.parse(x.end)));
+  return all.sort((a, b) => a.end < b.end ? 1 : -1)[0] || null;
 }
 /* 같은 사업을 고쳐 올린 글은 제목에서 수정·변경 같은 말을 떼고 비교 */
 const mssKey = t => titleKey(t.replace(/\(\s*(변경|수정|연장|재공고|추가)[^)]*\)/g, "").replace(/(20\d\d)\s*년도/g, "$1년").replace(/공고\s*\((변경|수정|연장|추가)\)/g, "공고")).replace(/(시행|신규과제|참여기업|신규)?(변경|수정|모집|신청)*$/, "");
@@ -190,20 +199,25 @@ async function collectMss(prevMap, others) {
   /* 최신 글이 먼저 옴. 고쳐 올린 글에 신청 기간이 없으면 앞서 올린 글의 기간을 물려받음 */
   const by = new Map(); for (const d of raw) { const k = mssKey(d.title), a = by.get(k); if (!a) by.set(k, d); else if (!a.end && d.end && a.reg >= d.reg) { a.start = a.start || d.start; a.end = d.end; } }
   const live = [...by.values()].filter(d => (d.end ? d.end >= TODAY : d.reg >= late) && !/선정\s*(결과|기업\s*공고)|결과\s*(공고|안내|발표)|취소\s*공고|행정예고|입법예고/.test(d.title));
-  const items = [], same = []; let read = 0, fail = 0;
+  const items = [], same = []; let read = 0, fail = 0, dup = 0, over = 0;
   for (const d of live) {
-    const link = `${MSS}/site/smba/ex/bbs/View.do?cbIdx=310&bcIdx=${d.no}`, b = findSame(d, others); if (b) { same.push([b.id, link]); console.log("  겹침", d.title, "=", b.title); continue; }
+    const link = `${MSS}/site/smba/ex/bbs/View.do?cbIdx=310&bcIdx=${d.no}`, was = others.filter(x => (prevMap.get(x.id) || {}).mss === link); if (was.length) { was.forEach(x => same.push([x.id, link])); dup++; continue; }
+    const b = findSame(d, others); if (b) { dup++; same.push([b.id, link]); console.log("  겹침", d.title, "=", b.title); continue; }
     const it = { id: "M" + d.no, src: "중소벤처기업부", title: d.title, field: "", dept: "중소벤처기업부", org: d.team, start: d.start, end: d.end, reg: d.reg, url: link, summary: "", method: "", contact: "", applyUrl: "", files: [] }, p = prevMap.get(it.id);
-    if (p && p.summary && p.title === it.title) for (const k of DET) it[k] = p[k];
+    if (p && p.summary && p.title === it.title) { for (const k of DET) it[k] = p[k]; if (!it.end) { it.start = p.start; it.end = p.end; } if (it.end && it.end < TODAY) continue; }
     else try {
       await sleep(1500 * SPEED); const v = parseMssView(await get(link)); read++; it.files = v.files.map(f => f.name).slice(0, 6); it.summary = clip(v.body, 900);
+      /* 여러 부처가 함께 낸 통합공고는 본문에 적힌 공고 이름으로 한 번 더 찾음 */
+      const inner = v.body.split("\n").filter(x => /공고$/.test(x) && x.length > 14 && x.length < 80).map(x => findSame({ title: x, num: "", end: d.end }, others)).filter(Boolean); if (inner.length) { dup++; new Set(inner).forEach(x => { same.push([x.id, link]); console.log("  겹침(본문)", d.title, "=", x.title); }); continue; }
+      let doc = "";
       const f = v.files.filter(f => /\.hwpx$/i.test(f.name) && !/서식|양식|별첨|신청서|FAQ|질의/.test(f.name)).sort((a, b) => /공고/.test(b.name) - /공고/.test(a.name))[0];
-      if (f && !/☞/.test(it.summary)) try { await sleep(800 * SPEED); const x = sections(hwpxText(await get(f.url, { bin: true, tries: 2 }))); if (x.target) it.summary = clip([it.summary, "☞ " + x.target, x.give ? "☞ " + x.give : "", "※ 첨부된 공고문에서 읽은 내용입니다"].filter(Boolean).join("\n\n"), 2000); } catch (e) { console.warn("  공고문 읽기 실패", d.title, e.message); }
+      if (f && !/☞/.test(it.summary)) try { await sleep(800 * SPEED); doc = hwpxText(await get(f.url, { bin: true, tries: 2 })); const x = sections(doc); if (x.target) it.summary = clip([it.summary, "☞ " + x.target, x.give ? "☞ " + x.give : "", "※ 첨부된 공고문에서 읽은 내용입니다"].filter(Boolean).join("\n\n"), 2000); } catch (e) { console.warn("  공고문 읽기 실패", d.title, e.message); }
+      if (!it.end) { const w = period(v.body) || period(doc); if (w) { it.start = w.start; it.end = w.end; } if (it.end && it.end < TODAY) { over++; console.log("  마감 지남", d.title, it.end); continue; } }
     } catch (e) { fail++; console.warn("  상세 실패", d.title, e.message); }
     items.push(it); console.log("  새로 추가", it.id, it.title, "|", (it.summary.split("☞")[1] || "대상 못 읽음").trim().replace(/\s+/g, " ").slice(0, 160));
   }
-  console.log(`중기부: 목록 ${raw.length}건, 신청 중 ${live.length}건, 이미 있던 것 ${same.length}건, 상세 ${read}건 읽음`);
-  return { items, same, detail: { seen: live.length, same: same.length, fail } };
+  console.log(`중기부: 목록 ${raw.length}건, 신청 중 ${live.length}건, 이미 있던 것 ${dup}건, 마감 지난 것 ${over}건, 상세 ${read}건 읽음`);
+  return { items, same, detail: { seen: live.length - over, same: dup, fail } };
 }
 
 /* 여러 곳에 함께 올라온 공고는 하나로 (기업마당 것을 남기고 소상공인24·중기부 주소를 덧붙임) */
