@@ -1,0 +1,33 @@
+# 기업마당·소상공인24 공고를 하루 두 번 모아 data/notices.json 을 갱신합니다.
+name: collect-notices
+on:
+  schedule:
+    - cron: '43 20 * * *'   # 매일 05:43 KST
+    - cron: '37 4 * * *'    # 매일 13:37 KST
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/collect.mjs', '.github/workflows/collect.yml']
+permissions:
+  contents: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: node tools/collect.mjs
+      - name: commit
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/notices.json
+          if git diff --staged --quiet; then echo "변경 없음"; exit 0; fi
+          git commit -m "공고 데이터 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
+          git pull --rebase --autostash origin main || true
+          git push

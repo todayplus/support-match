@@ -1,0 +1,3 @@
+node_modules/
+*백업*.json
+.DS_Store
