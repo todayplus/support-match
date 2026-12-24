@@ -128,8 +128,8 @@ function scan(raw, o) {
   const boss = (v, m, c) => { if (person(v)) add("who", v + " 대표", quote(t, m.index, m[0].length), c); };
   label("대표자명|대표자|대표이사", "([가-힣]{2,4})(?![가-힣])", m => boss(m[1], m, .75), "(?:\\s*\\([^)\\n]{0,10}\\))?");
   each(/대\s*표\s*[:：|]\s*([가-힣]{2,4})(?![가-힣])/g, m => boss(m[1], m, .75));
-  each(/([가-힣]{2,4})\s*(?:\((\d{2})\))?\s*(?:대표이사|대표)\s*(?:\((\d{2})\))?(?![가-힣]*(적|제품|상품|번호|브랜드))/g, m => { if (!person(m[1])) return; boss(m[1], m, .55 * near(m.index)); const age = m[2] || m[3]; if (age) add("traits", +age <= 39 ? "youth" : "senior", quote(t, m.index, m[0].length), .6 * near(m.index)); });
-  each(/([가-힣]{2,4})\s+(?:\(주\)|주식회사)?\s?([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,15})\s+대표(?=[\s"“”'’|,.(]|$)/g, m => { if (!person(m[1]) || /^(신임|공동|각자|현|전|창업|회사|부|총괄|영업|기술|및)$/.test(m[2])) return; boss(m[1], m, .66 * near(m.index)); if (m.index < 1500) add("name", m[2], quote(t, m.index, m[0].length), .66); });
+  each(/(?<![가-힣])([가-힣]{2,4})\s*(?:\((\d{2})\))?\s*(?:대표이사|대표)\s*(?:\((\d{2})\))?(?![가-힣]*(적|제품|상품|번호|브랜드))/g, m => { if (!person(m[1])) return; boss(m[1], m, .55 * near(m.index)); const age = m[2] || m[3]; if (age) add("traits", +age <= 39 ? "youth" : "senior", quote(t, m.index, m[0].length), .6 * near(m.index)); });
+  each(/(?<![가-힣])([가-힣]{2,4})\s+(?:\(주\)|주식회사)?\s?([가-힣A-Za-z][가-힣A-Za-z0-9&]{1,15})\s+대표(?=[\s"“”'’|,.(]|$)/g, m => { if (!person(m[1]) || /^(신임|공동|각자|현|전|창업|회사|부|총괄|영업|기술|및)$/.test(m[2])) return; boss(m[1], m, .66 * near(m.index)); if (m.index < 1500) add("name", m[2], quote(t, m.index, m[0].length), .66); });
 
   places(t, add);
 
