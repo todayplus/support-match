@@ -404,5 +404,5 @@ function judge(c, n, day) {
 }
 const words = s => uniq(String(s || "").toLowerCase().split(/[,\n;]+/).map(x => x.replace(/\s+/g, "")).filter(x => x.length > 1));
 
-return { SIDO: SGG, NEEDS, INDS, TRAITS, SIZES, read, judge, regionOf, sidosIn, sggIn, ages, staff, sales, money, split, years, fmtY };
+return { SIDO: SGG, FULL, NEEDS, INDS, TRAITS, SIZES, read, judge, regionOf, sidosIn, sggIn, ages, staff, sales, money, split, years, fmtY };
 });

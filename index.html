@@ -78,7 +78,7 @@ dialog::backdrop{background:#0b1a14a6}
 .db{padding:18px 20px 22px;display:flex;flex-direction:column;gap:18px}
 .df{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 20px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .db h3{font-size:16px;margin-bottom:6px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.grid{scroll-margin-top:92px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
 .f>span,.f>legend{display:block;font-weight:700;margin-bottom:5px}.f small{color:var(--sub);font-size:14px;font-weight:400}
 fieldset{border:0}
 .chips{display:flex;flex-wrap:wrap;gap:7px}
@@ -92,7 +92,17 @@ fieldset{border:0}
 .pre{white-space:pre-line;background:var(--ground);border-radius:8px;padding:13px 15px}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px}.kv dt{color:var(--sub)}
 textarea{min-height:88px;resize:vertical;line-height:1.55}
-#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--dark);color:#fff;border-radius:8px;padding:11px 18px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100vw - 32px);z-index:99}
+.ik{border:1px solid var(--main);border-radius:10px;padding:14px 16px;background:#f3faf6;display:flex;flex-direction:column;gap:11px}
+.ik h3{margin:0}#ikl{display:flex;flex-direction:column;gap:11px}#ikl:empty{display:none}.ik .drop{border:2px dashed var(--edge);border-radius:8px;background:#fff;padding:14px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.ik.over .drop{border-color:var(--main);background:var(--pale)}
+.ik .url{display:flex;gap:8px}.ik .url input{flex:1;min-width:0}
+.ik details summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--main);text-decoration:underline;text-underline-offset:3px;width:fit-content}
+.src{list-style:none;display:flex;flex-direction:column;gap:6px}.src li{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:7px;padding:6px 6px 6px 12px}
+.src span{flex:1;min-width:0}.src small{display:block;font-size:14px;color:var(--sub)}.src .err small{color:var(--no)}
+.got{border-top:1px solid var(--line)}.got>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:4px 12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.got b{padding-top:3px}.got label{display:flex;gap:9px;align-items:flex-start;padding:3px 0;cursor:pointer}.got input{margin-top:3px}
+.got small{display:block;font-size:14px;color:var(--sub)}.got em{font-style:normal;color:var(--ask);font-size:14px;margin-left:6px}
+#toast{position:fixed;inset:auto auto 88px 50%;margin:0;border:0;width:max-content;transform:translateX(-50%);background:var(--dark);color:#fff;border-radius:8px;padding:11px 18px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100vw - 32px);z-index:99}
 #toast.on{opacity:1}
 .mob{display:none}
 @media(max-width:820px){
@@ -102,6 +112,8 @@ textarea{min-height:88px;resize:vertical;line-height:1.55}
  .mob{display:block;width:100%;margin-top:4px}
  main{padding:18px 14px 60px}main h2{font-size:20px}
  .judge th{width:74px}
+ .got>div{grid-template-columns:minmax(0,1fr)}
+ .ik .url{flex-wrap:wrap}.ik .url input{flex-basis:100%}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -119,8 +131,10 @@ textarea{min-height:88px;resize:vertical;line-height:1.55}
 </div>
 <dialog id="dlg"></dialog>
 <dialog id="cfm" style="width:min(440px,calc(100vw - 24px))"></dialog>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
 <script src="match.js"></script>
+<script src="intake.js"></script>
+<script src="reader.js"></script>
 <script>/*__DATA__*/</script>
 <script>
 "use strict";
@@ -134,7 +148,7 @@ const S={view:"new",id:null,tab:"ok",q:"",need:true,due:"",sort:"score",max:40};
 const STAT=["검토 중","안내함","신청함","선정","탈락"];
 const saveCl=()=>LS.set("clients",CL),savePk=()=>LS.set("picks",PK),saveSeen=()=>LS.set("seen",SEEN);
 const cl=id=>CL.find(c=>c.id===id),nt=id=>DATA.find(n=>n.id===id);
-let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("on"),3400)}
+let tt;function toast(m){const t=$("#toast");t.textContent=m;try{if(t.matches(":popover-open"))t.hidePopover();t.showPopover()}catch{}t.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("on"),3400)}
 
 /* ===== 공고 ===== */
 const dday=n=>n.end?Math.round((Date.parse(n.end)-Date.parse(today()))/864e5):null;
@@ -213,7 +227,7 @@ const empty=(t,b,btn)=>`<div class="empty"><h3>${t}</h3><p>${b}</p>${btn||""}</d
 const more=(l)=>l>S.max?`<button class="btn" data-act="more" type="button" style="align-self:center;margin-top:6px">${(l-S.max).toLocaleString()}건 더 보기</button>`:"";
 
 function vNew(){
- if(!CL.length)return`<h2>고객사를 등록하면 맞는 공고를 골라 드립니다</h2><p class="desc">지역, 규모, 업력, 업종 같은 조건을 공고의 지원 대상과 견주어 맞음, 확인 필요, 안 맞음으로 나눕니다.</p><div style="margin-top:18px">${empty("아직 등록한 고객사가 없습니다","한 곳만 넣어도 바로 결과가 나옵니다. 고객사 정보는 이 브라우저에만 저장됩니다.",`<div class="row" style="justify-content:center"><button class="btn pri" data-act="add" type="button">고객사 추가</button><button class="btn" data-act="demo" type="button">예시 고객사로 둘러보기</button></div>`)}</div>`;
+ if(!CL.length)return`<h2>고객사를 등록하면 맞는 공고를 골라 드립니다</h2><p class="desc">홈페이지 주소, 기사, 재무자료를 넣으면 지역·규모·업력·업종을 찾아 채우고, 공고의 지원 대상과 견주어 맞음, 확인 필요, 안 맞음으로 나눕니다.</p><div style="margin-top:18px">${empty("아직 등록한 고객사가 없습니다","한 곳만 넣어도 바로 결과가 나옵니다. 고객사 정보는 이 브라우저에만 저장됩니다.",`<div class="row" style="justify-content:center"><button class="btn pri" data-act="add" type="button">고객사 추가</button><button class="btn" data-act="demo" type="button">예시 고객사로 둘러보기</button></div>`)}</div>`;
  if(!DATA.length)return empty("공고를 불러오는 중입니다",META&&META.error?"인터넷 연결을 확인하고 새로 고침해 주세요.":"잠시만 기다려 주세요.");
  const g=CL.map(c=>({c,l:sortN(fresh(c),c)})).filter(x=>x.l.length);
  return`<div class="top"><div><h2>새로 맞는 공고</h2><p class="desc">지난번에 확인한 뒤 새로 올라왔거나, 조건을 고쳐 새로 맞게 된 공고입니다.</p></div>${g.length?`<button class="btn" data-act="seenall" type="button">모두 확인함</button>`:""}</div>
@@ -266,6 +280,7 @@ const sggOpt=(s,v)=>`<option value="">${s&&MX.SIDO[s].length?"시·군·구 (모
 const place=(r,i)=>{const[a="",b=""]=(r||"").split(" ");return`<div class="row" data-place style="flex-wrap:nowrap;margin-bottom:7px"><select data-sido aria-label="시도" style="max-width:120px">${sidoOpt(a)}</select><select data-sgg aria-label="시군구">${sggOpt(a,b)}</select>${i?`<button class="btn sm" data-delp type="button">빼기</button>`:""}</div>`};
 function openC(c){const e=!!c;c=c||{};
  open(`<form id="cf" novalidate><div class="dh"><h2>${e?"조건 고치기":"고객사 추가"}</h2><button class="btn sm" data-x type="button">닫기</button></div><div class="db">
+ <section class="ik" id="ik">${ikTop()}<div id="ikl"></div></section>
  <div class="grid"><label class="f"><span>고객사 이름</span><input type="text" name="name" value="${esc(c.name)}" required maxlength="60"></label><label class="f"><span>담당자 <small>안내 메일에 씁니다</small></span><input type="text" name="who" value="${esc(c.who)}" placeholder="김도현 팀장" maxlength="40"></label></div>
  <fieldset class="f"><legend>규모</legend><div class="chips">${Object.entries(MX.SIZES).map(([k,v])=>`<label><input type="radio" name="size" value="${k}" ${c.size===k?"checked":""}><span>${v}</span></label>`).join("")}</div></fieldset>
  <fieldset class="f"><legend>사업장 <small>첫 줄이 본사입니다. 공장·연구소가 다른 지역에 있으면 추가하세요</small></legend><div id="places">${[c.region||"",...(c.more||[])].map(place).join("")}</div><button class="btn sm" id="addp" type="button">사업장 추가</button></fieldset>
@@ -273,16 +288,61 @@ function openC(c){const e=!!c;c=c||{};
  <fieldset class="f"><legend>업종·분야 <small>해당하는 것을 모두</small></legend>${chips("inds",MX.INDS,c.inds)}</fieldset>
  <fieldset class="f"><legend>자격과 특성</legend>${chips("traits",MX.TRAITS,c.traits)}</fieldset>
  <fieldset class="f"><legend>필요한 지원 <small>고르면 관련 있는 공고부터 보여 줍니다</small></legend>${chips("needs",MX.NEEDS,c.needs)}</fieldset>
- <div class="grid"><label class="f"><span>관심 키워드 <small>쉼표로 나눔</small></span><input type="text" name="keys" value="${esc(c.keys)}" placeholder="스마트공장, 베트남"></label><label class="f"><span>뺄 낱말 <small>쉼표로 나눔</small></span><input type="text" name="not" value="${esc(c.not)}" placeholder="융자"></label></div>
+ <div class="grid"><label class="f"><span>관심 키워드 <small>쉼표로 나눔</small></span><input type="text" name="keys" id="keys_" value="${esc(c.keys)}" placeholder="스마트공장, 베트남"></label><label class="f"><span>뺄 낱말 <small>쉼표로 나눔</small></span><input type="text" name="not" value="${esc(c.not)}" placeholder="융자"></label></div>
  <p class="desc">모르는 칸은 비워 두셔도 됩니다. 그 조건이 있는 공고는 '확인 필요'로 나옵니다.</p></div>
  <div class="df">${e?`<button class="btn" data-act="delc" type="button" style="margin-right:auto;color:var(--no)">고객사 삭제</button>`:""}<button class="btn" data-x type="button">취소</button><button class="btn pri" type="submit">저장</button></div></form>`);
+ IK={docs:[],pick:{},c};drawIK();
  $("#cf").onsubmit=ev=>{ev.preventDefault();const F=new FormData(ev.target),name=F.get("name").trim();if(!name){toast("고객사 이름을 적어 주세요");ev.target.name.focus();return}
   const ps=[...dlg.querySelectorAll("[data-place]")].map(d=>(d.querySelector("[data-sido]").value+" "+d.querySelector("[data-sgg]").value).trim()).filter(Boolean),num=k=>F.get(k)===""||isNaN(+F.get(k))?"":+F.get(k);
   const o={...(e?c:{id:"c"+Date.now().toString(36)+Math.random().toString(36).slice(2,5)}),name,who:F.get("who").trim(),size:F.get("size")||"",region:ps[0]||"",more:uniq(ps.slice(1)),founded:F.get("founded"),staff:num("staff"),sales:num("sales"),inds:F.getAll("inds"),traits:F.getAll("traits"),needs:F.getAll("needs"),keys:F.get("keys").trim(),not:F.get("not").trim()};
+  const used=IK.docs.filter(d=>d.used).map(d=>({n:d.src,d:today()}));if(used.length)o.docs=[...(c.docs||[]).filter(x=>!used.some(u=>u.n===x.n)),...used].slice(-20);
   if(e)CL[CL.findIndex(x=>x.id===c.id)]=o;else CL.push(o);
   if(!saveCl())return;J.delete(o.id);if(!e&&DATA.length)markSeen(o);
   dlg.close();S.view="c";S.id=o.id;S.tab="ok";S.max=40;S.q="";render();window.scrollTo(0,0)}
 }
+/* ===== 자료로 채우기 ===== */
+let IK=null,busy=Promise.resolve();
+const KN={name:"고객사 이름",who:"담당자",size:"규모",region:"본사",more:"다른 사업장",founded:"설립일",staff:"직원 수",sales:"연 매출",inds:"업종·분야",traits:"자격과 특성",needs:"필요한 지원",keys:"관심 키워드"};
+const kv=(k,v,y)=>k==="size"?MX.SIZES[v]:k==="inds"?MX.INDS[v][0]:k==="traits"?MX.TRAITS[v][0]:k==="needs"?MX.NEEDS[v][0]:k==="staff"?Number(v).toLocaleString()+"명":k==="sales"?Number(v).toLocaleString()+"억 원"+(y?" ("+y+"년)":""):v;
+const formPlaces=()=>[...dlg.querySelectorAll("[data-place]")].map(d=>(d.querySelector("[data-sido]").value+" "+d.querySelector("[data-sgg]").value).trim()).filter(Boolean);
+function formHas(k){const f=$("#cf");if(k==="region")return formPlaces()[0]||"";if(k==="more")return formPlaces().slice(1);if(k==="size")return(f.querySelector("[name=size]:checked")||{}).value||"";
+ if(k==="keys")return f.querySelector("[name=keys]").value.split(",").map(x=>x.trim()).filter(Boolean);if(["inds","traits","needs"].includes(k))return[...f.querySelectorAll(`[name=${k}]:checked`)].map(i=>i.value);return f.querySelector(`[name=${k}]`).value}
+function picked(k,x,i){const id=k+":"+x.v+":"+(x.y||0);if(id in IK.pick)return IK.pick[id];const h=formHas(k);if(Array.isArray(h))return h.includes(String(x.v))||x.c>=.5;if(Object.keys(IK.pick).some(p=>p.startsWith(k+":")&&IK.pick[p]))return false;return i===0&&x.c>=.5&&!x.guess&&(!h||String(h)===String(x.v))}
+const ikTop=()=>`<h3>자료로 채우기</h3><p class="desc">자료를 넣으면 조건을 찾아 근거 문장과 함께 보여 드립니다. 여러 개를 함께 넣어도 됩니다.</p>
+ <div class="drop"><button class="btn pri" id="ifb" type="button">파일 고르기</button><span class="desc" style="flex:1 1 260px;margin:0">사업자등록증, 재무제표, 회사소개서, 기사 등. PDF·한글·워드·PPT·엑셀·HTML·사진을 끌어다 놓거나, 캡처한 화면을 Ctrl+V로 붙여넣으세요.</span><input type="file" id="if" multiple hidden accept=".pdf,.hwp,.hwpx,.docx,.pptx,.xlsx,.html,.htm,.txt,.csv,.md,image/*"></div>
+ ${window.PREVIEW?"":`<div class="url"><input type="text" id="iu" inputmode="url" autocomplete="off" aria-label="홈페이지나 기사 주소" placeholder="홈페이지나 기사 주소 (여러 개는 띄어쓰기로)"><button class="btn" id="iub" type="button">주소 읽기</button></div>`}
+ <details><summary>글 붙여넣기</summary><textarea id="it" aria-label="기사나 회사 소개 글" placeholder="기사나 회사 소개 글을 붙여넣으세요"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="itb" type="button">붙여넣은 글 읽기</button><button class="btn sm" id="iask" type="button">Claude용 요청문 복사</button></div><p class="desc" style="font-size:14px;margin-top:6px">잘 읽히지 않는 자료는 요청문과 함께 Claude에 넣고, 받은 답을 여기에 그대로 붙여넣으면 됩니다.</p></details>
+ <p class="desc" style="font-size:14px;margin:0">파일은 이 브라우저 안에서만 읽고 어디에도 보내지 않습니다.${window.PREVIEW?"":CFG.reader?" 주소는 등록하신 워커로 읽습니다.":" 주소 읽기만 그 주소를 외부 읽기 서비스(Jina Reader)에 보내 글을 받아옵니다."}</p>`;
+function drawIK(){const el=$("#ikl");if(!el)return;const ready=IK.docs.filter(d=>d.facts),G=IK.got=IN.merge(ready);
+ const cand=(k,x,i,one)=>{const on=picked(k,x,i),f=x.from[0];return`<label><input type="${one?"radio":"checkbox"}" name="ik_${k}" data-ik="${esc(k+":"+x.v+":"+(x.y||0))}" ${on?"checked":""}><span>${esc(kv(k,x.v,x.y))}${x.guess?"<em>어림값</em>":x.c<.5?"<em>확실하지 않음</em>":""}<small>${esc(x.guess?f.q:x.from.map(z=>z.src).join(", ")+(f.q?": “"+f.q.slice(0,150)+"”":""))}</small></span></label>`};
+ const rows=[...IN.ONE,...IN.MANY].sort((a,b)=>Object.keys(KN).indexOf(a)-Object.keys(KN).indexOf(b)).map(k=>{const one=IN.ONE.includes(k),l=(one?G.one:G.many)[k];if(!l.length)return"";const h=formHas(k);if(one&&h&&l.length===1&&String(l[0].v)===String(h))return`<div><b>${KN[k]}</b><div><span>${esc(kv(k,h))}<small>지금 입력한 값과 같습니다</small></span></div></div>`;return`<div><b>${KN[k]}</b><div>${one&&h?`<label><input type="radio" name="ik_${k}" data-keep="${k}" ${l.some((x,i)=>picked(k,x,i))?"":"checked"}><span>그대로 두기<small>지금 입력: ${esc(kv(k,h))}</small></span></label>`:""}${l.map((x,i)=>cand(k,x,i,one)).join("")}</div></div>`}).join("");
+ const docs=(IK.c.docs||[]);
+ el.innerHTML=`${docs.length&&!IK.docs.length?`<p class="desc" style="font-size:14px;margin:0">지난번에 쓴 자료: ${esc(docs.map(d=>d.n).join(", "))}</p>`:""}
+ ${IK.docs.length?`<ul class="src" aria-live="polite">${IK.docs.map(d=>`<li class="${d.err?"err":""}"><span>${esc(d.src)}<small>${esc(d.err||(d.facts?(d.facts.length?"읽었습니다":"조건을 찾지 못했습니다")+(d.note?". "+d.note:""):d.say||"기다리는 중"))}</small></span><button class="btn sm" data-ikx="${d.id}" type="button" aria-label="${esc(d.src)} 빼기">빼기</button></li>`).join("")}</ul>`:""}
+ ${rows?`<div><h3>찾은 내용</h3><p class="desc" style="font-size:14px">맞는 것만 골라 주세요. 아직 저장된 것은 아닙니다.</p><div class="got" style="margin-top:8px">${rows}</div><button class="btn pri" id="iok" type="button" style="margin-top:12px">고른 내용을 아래 칸에 넣기</button></div>`:""}`;
+}
+function sayIK(d,m){d.say=m;const i=IK?IK.docs.indexOf(d):-1,e=i>=0&&dlg.querySelectorAll(".src li small")[i];if(e)e.textContent=m}
+function addIK(src,job,o={}){const my=IK,d={id:"d"+Math.random().toString(36).slice(2,9),src:src.slice(0,80),say:"기다리는 중"};if(my.docs.some(x=>x.src===d.src&&!x.err)){toast("이미 넣은 자료입니다: "+d.src);return}my.docs=my.docs.filter(x=>x.src!==d.src);my.docs.push(d);drawIK();
+ busy=busy.then(async()=>{if(IK!==my||!my.docs.includes(d))return;try{const r=await job(m=>sayIK(d,m));d.note=r.note||"";d.facts=r.facts||IN.scan(r.text,{name:$("#cf")?$("#cf").querySelector("[name=name]").value:"",date:o.date});if(r.title&&o.url)d.src=(r.title.slice(0,50)+" ("+o.url+")").slice(0,80)}catch(e){d.err=e.message||"읽지 못했습니다";if(o.url)d.err+=". 페이지를 열어 글을 복사해 '글 붙여넣기'에 넣거나, PDF·HTML로 저장해 올려 주세요"}if(IK===my)drawIK()})}
+const addFiles=fs=>[...fs].slice(0,20).forEach((f,i)=>addIK(f.name&&f.name!=="image.png"?f.name:"붙여넣은 그림 "+(IK.docs.filter(d=>d.src.startsWith("붙여넣은 그림")).length+1),s=>RD.file(f,s)));
+function readUrls(){const v=$("#iu").value.trim();if(!v)return $("#iu").focus();const l=uniq(v.split(/[\s,;]+/).filter(x=>/\./.test(x))).slice(0,6);if(!l.length)return toast("주소를 확인해 주세요");$("#iu").value="";l.forEach(u=>addIK(u.replace(/^https?:\/\//,""),s=>RD.url(u,s,CFG.reader),{url:u.replace(/^https?:\/\/(www\.)?/,"").split("/")[0]}))}
+function readText(){const v=$("#it").value.trim();if(v.length<15)return toast("읽을 글을 붙여넣어 주세요");$("#it").value="";const n=IK.docs.filter(d=>d.src.startsWith("붙여넣은 글")||d.src.startsWith("Claude")).length+1,j=IN.fromJSON(v);if(/^\s*(```|\{)/.test(v)&&!j){toast("Claude의 답을 끝까지 복사했는지 확인해 주세요");$("#it").value=v;return}addIK((j?"Claude가 정리한 내용 ":"붙여넣은 글 ")+n,async()=>j?{facts:j}:/<(html|body|div|p)\b/i.test(v)?RD.html(v):{text:v})}
+function applyIK(){const f=$("#cf"),G=IK.got,cnt=[];const val=(k,v)=>{f.querySelector(`[name=${k}]`).value=v};
+ for(const k of IN.ONE){const x=G.one[k].find((x,i)=>picked(k,x,i));if(!x)continue;cnt.push(k);if(k==="size")f.querySelector(`[name=size][value=${x.v}]`).checked=true;else if(k==="region"){const m=formPlaces().slice(1).filter(p=>p!==x.v);$("#places").innerHTML=[x.v,...m].map(place).join("")}else val(k,x.v)}
+ for(const k of IN.MANY){const l=G.many[k].filter((x,i)=>picked(k,x,i)).map(x=>x.v);if(k==="more"){const h=formPlaces();l.filter(v=>!h.includes(v)).forEach(v=>{if(!h.length)$("#places").innerHTML="";$("#places").insertAdjacentHTML("beforeend",place(v,h.length?1:0));h.push(v);cnt.push(k)})}else if(k==="keys"){const h=formHas(k),n=l.filter(v=>!h.includes(v));if(n.length){f.querySelector("[name=keys]").value=[...h,...n].join(", ");cnt.push(k)}}else{const off=G.many[k].filter(x=>!l.includes(x.v)&&(k+":"+x.v+":0") in IK.pick).map(x=>x.v);l.forEach(v=>{const i=f.querySelector(`[name=${k}][value=${v}]`);if(!i.checked){i.checked=true;cnt.push(k)}});off.forEach(v=>{f.querySelector(`[name=${k}][value=${v}]`).checked=false})}}
+ IK.docs.forEach(d=>{if(d.facts&&d.facts.length)d.used=true});IK.pick={};drawIK();const n=uniq(cnt).length;toast(n?n+"가지 항목을 넣었습니다. 확인하고 저장해 주세요":"고른 내용이 없습니다");if(n)f.querySelector("[name=name]").closest(".grid").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}
+dlg.addEventListener("click",e=>{const t=e.target.closest("button");if(!t||!IK)return;if(t.id==="ifb")$("#if").click();else if(t.id==="iub")readUrls();else if(t.id==="itb")readText();else if(t.id==="iok")applyIK();else if(t.id==="iask")copy(IN.ASK).then(()=>toast("요청문을 복사했습니다"));else if(t.dataset.ikx){IK.docs=IK.docs.filter(d=>d.id!==t.dataset.ikx);drawIK()}});
+dlg.addEventListener("change",e=>{const t=e.target;if(!IK)return;if(t.id==="if"){addFiles(t.files);t.value="";return}
+ if(t.dataset.keep){for(const p in IK.pick)if(p.startsWith(t.dataset.keep+":"))delete IK.pick[p];(IK.got.one[t.dataset.keep]||[]).forEach(x=>IK.pick[t.dataset.keep+":"+x.v+":"+(x.y||0)]=false);return}
+ if(t.dataset.ik){const k=t.dataset.ik.split(":")[0];if(t.type==="radio")(IK.got.one[k]||[]).forEach(x=>IK.pick[k+":"+x.v+":"+(x.y||0)]=false);IK.pick[t.dataset.ik]=t.checked}});
+dlg.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="iu"&&!e.isComposing){e.preventDefault();readUrls()}});
+dlg.addEventListener("paste",e=>{const f=e.clipboardData&&[...e.clipboardData.files];if($("#ik")&&IK&&f&&f.length){e.preventDefault();addFiles(f)}});
+for(const n of["dragenter","dragover"])dlg.addEventListener(n,e=>{if($("#ik")&&IK&&e.dataTransfer.types.includes("Files")){e.preventDefault();$("#ik").classList.add("over")}});
+dlg.addEventListener("dragleave",e=>{if($("#ik")&&!dlg.contains(e.relatedTarget))$("#ik").classList.remove("over")});
+dlg.addEventListener("drop",e=>{if(!$("#ik")||!IK||!e.dataTransfer.files.length)return;e.preventDefault();$("#ik").classList.remove("over");addFiles(e.dataTransfer.files)});
+for(const n of["dragover","drop"])addEventListener(n,e=>{if(e.dataTransfer&&e.dataTransfer.types.includes("Files")&&!e.target.closest?.("#dlg"))e.preventDefault()});
+dlg.addEventListener("close",()=>{IK=null});
+async function copy(s){try{await navigator.clipboard.writeText(s)}catch{const a=document.createElement("textarea");a.value=s;(dlg.open?dlg:document.body).append(a);a.select();document.execCommand("copy");a.remove()}}
 const DEMO=[
  {id:"demo1",name:"예시 가온테크",who:"김도현 팀장",size:"small",region:"경기 안산시",more:[],founded:"2020-05-01",staff:18,sales:32,inds:["mfg","semi"],traits:["venture","lab","ipown"],needs:["ip","rnd","proto","cert","exp","dx"],keys:"",not:""},
  {id:"demo2",name:"예시 다온공방",who:"윤서진 대표",size:"micro",region:"부산 해운대구",more:[],founded:"2022-03-01",staff:2,sales:1.2,inds:["life","beauty"],traits:["women"],needs:["mkt","fund","cost","edu"],keys:"",not:""}];
@@ -306,9 +366,11 @@ function mailText(c,l){
 /* ===== 설정·백업 ===== */
 function openSet(){open(`<div class="dh"><h2>설정·백업</h2><button class="btn sm" data-x type="button">닫기</button></div><div class="db">
  <label class="f"><span>안내 메일의 보내는 사람</span><input type="text" id="snd" value="${esc(CFG.sender)}" placeholder="예) ○○특허 홍길동 이사"></label>
+ <label class="f" ${window.PREVIEW?"hidden":""}><span>주소 읽기 워커 <small>선택. 비워 두면 Jina Reader로 읽습니다</small></span><input type="text" id="wrk" inputmode="url" value="${esc(CFG.reader||"")}" placeholder="https://이름.계정.workers.dev"></label>
  <section${window.PREVIEW?" hidden":""}><h3>백업</h3><p class="desc">고객사 정보와 진행 상태는 이 브라우저에만 저장됩니다. 다른 PC나 휴대폰에서 쓰려면 파일로 내보낸 뒤 그 기기에서 가져오세요. 인터넷 사용 기록을 지우면 함께 지워지니 가끔 내보내 두시는 것이 좋습니다.</p><div class="row" style="margin-top:10px"><button class="btn" id="exp" type="button">파일로 내보내기</button><button class="btn" id="imp" type="button">파일 가져오기</button><input type="file" id="fi" accept=".json,application/json" hidden></div></section>
  <section><h3>공고 출처</h3><p class="desc">기업마당(중진공 등 중앙부처·지자체 공고)과 소상공인24 공고를 매일 두 번 모읍니다. 판정은 공고 요약을 보고 한 것이라 신청 전에 공고문을 꼭 확인해 주세요.</p>${META&&META.sources?`<p class="desc" style="margin-top:6px">${Object.entries(META.sources).map(([k,s])=>`${k==="biz"?"기업마당":"소상공인24"} ${(+s.count||0).toLocaleString()}건${s.ok===false?" (이번에 못 받음: "+esc(s.error)+")":""}${s.detail&&s.detail.left?" · 상세를 아직 못 읽은 공고 "+s.detail.left+"건":""}`).join("<br>")}</p>`:""}</section></div>`);
  $("#snd").oninput=e=>{CFG.sender=e.target.value.trim();LS.set("cfg",CFG)};
+ $("#wrk").onchange=e=>{const v=e.target.value.trim();if(v&&!/^https:\/\/[\w.-]+\/?$/.test(v)){toast("https://로 시작하는 워커 주소만 넣어 주세요");e.target.value=CFG.reader||"";return}CFG.reader=v;LS.set("cfg",CFG);toast(v?"워커 주소를 저장했습니다":"Jina Reader로 읽습니다")};
  $("#exp").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({app:"support-match",v:1,at:new Date().toISOString(),clients:CL,picks:PK,seen:SEEN,cfg:CFG},null,1)],{type:"application/json"}));a.download="지원사업매칭_백업_"+today().replace(/-/g,"")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)};
  $("#imp").onclick=()=>$("#fi").click();
  $("#fi").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;let j;try{j=JSON.parse(await f.text())}catch{}

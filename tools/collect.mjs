@@ -16,6 +16,7 @@ const OUT = new URL("../data/notices.json", import.meta.url);
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 const BIZ = "https://www.bizinfo.go.kr", SEMAS = "https://www.semas.or.kr";
 const BUDGET_MS = +(process.env.BUDGET_MIN || 35) * 60e3;      // 상세 읽기에 쓰는 시간. 넘으면 나머지는 다음 실행에서
+const GAP_MS = +(process.env.GAP_MS || 2500), REST_MS = +(process.env.REST_MS || 300e3);   // 상세 한 건마다 쉬는 시간, 막혔을 때 쉬는 시간
 const TODAY = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -95,16 +96,15 @@ async function collectBiz(prevMap) {
     /* 제목이나 기간이 바뀐 공고(정정·연장)는 상세도 다시 읽음 */
     if (p && p.summary && p.title === d.title && p.end === d.end) for (const k of DET) d[k] = p[k]; else { if (p) for (const k of DET) d[k] = p[k]; need.push(d); }
   }
-  const t0 = Date.now(); let done = 0, fail = 0, streak = 0, stop = "";
-  const work = async () => {
-    for (let d; !stop && (d = need.shift());) {
-      if (Date.now() - t0 > BUDGET_MS) { stop = "시간 한도"; need.push(d); return; }
-      try { const x = parseBizDetail(await get(d.url, { tries: 2 })); if (!x.summary && !x.contact) throw new Error("내용 없음"); Object.assign(d, x); done++; streak = 0; }
-      catch (e) { fail++; if (fail < 6) console.warn("상세 실패", d.id, e.message); if (++streak >= 25) stop = "연속 실패"; }
-      await sleep(250);
-    }
-  };
-  await Promise.all([work(), work(), work()]);
+  /* 새 공고부터. 기업마당은 짧은 시간에 많이 요청하면 연결을 끊으므로 한 건씩 천천히 읽고, 막히면 쉬었다가 한 번만 더 해 본다. 남은 것은 다음 차례에 이어 읽음 */
+  need.sort((a, b) => (b.reg || "").localeCompare(a.reg || ""));
+  const t0 = Date.now(); let done = 0, fail = 0, streak = 0, rest = 0, stop = "";
+  for (let d; (d = need.shift());) {
+    if (Date.now() - t0 > BUDGET_MS) { stop = "시간 한도"; need.push(d); break; }
+    try { const x = parseBizDetail(await get(d.url, { tries: 1, wait: 20000 })); if (!x.summary && !x.contact) throw new Error("내용 없음"); Object.assign(d, x); done++; streak = 0; }
+    catch (e) { fail++; if (fail < 6) console.warn("상세 실패", d.id, e.message); if (++streak >= 4) { need.push(d); if (rest++) { stop = "연결이 계속 막힘"; break; } console.warn("막힌 듯하여 5분 쉼"); await sleep(REST_MS); streak = 0; } }
+    await sleep(GAP_MS);
+  }
   console.log(`기업마당 상세: ${done}건 읽음, 실패 ${fail}, 남음 ${need.length}${stop ? " (" + stop + ")" : ""}`);
   for (const d of items) for (const k of DET) if (d[k] == null) d[k] = k === "files" ? [] : "";
   return { items, detail: { done, fail, left: need.length } };
