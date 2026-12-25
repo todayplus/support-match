@@ -273,8 +273,12 @@ export function merge(biz, semas) {
 async function main() {
   const prev = (() => { try { return JSON.parse(fs.readFileSync(OUT, "utf8")); } catch { return { items: [], sources: {} }; } })();
   const prevMap = new Map(prev.items.map(d => [d.id, d])), sources = {}, got = {}, same = {};
+  /* RETRY=1: 바로 앞에서 실패한 곳만 다시 받음 (GitHub이 배정한 컴퓨터에 따라 정부 누리집에 연결되지 않을 때가 있음) */
+  const again = process.env.RETRY ? Object.keys(prev.sources || {}).filter(k => prev.sources[k].ok === false) : null;
+  if (again && !again.length) return console.log("다시 받을 곳 없음"); if (again) console.log("다시 받는 곳:", again.join(", "));
   for (const [key, label, fn] of [["biz", "기업마당", () => collectBiz(prevMap)], ["semas", "소상공인24", collectSemas], ["mss", "중소벤처기업부", () => collectMss(prevMap, merge(got.biz, got.semas))], ["ks", "K-Startup", () => collectKs(merge(got.biz, got.semas).concat(got.mss))]]) {
     const t0 = Date.now(), at = () => new Date().toISOString();
+    if (again && !again.includes(key)) { got[key] = prev.items.filter(d => d.src === label); sources[key] = prev.sources[key]; continue; }
     try { const r = await fn(); got[key] = r.items; if (r.same) same[key] = r.same; sources[key] = { ok: true, at: at(), count: r.items.length, ...(r.detail ? { detail: r.detail } : {}), ms: Date.now() - t0 }; }
     catch (e) {
       got[key] = prev.items.filter(d => d.src === label && (!d.end || d.end >= TODAY));
@@ -286,7 +290,7 @@ async function main() {
   }
   const mss = new Map(same.mss || prev.items.filter(d => d.mss).map(d => [d.id, d.mss]));   // 이번에 중기부를 못 읽었으면 지난번에 이어 둔 주소를 씀
   const ks = new Map(same.ks || prev.items.filter(d => d.ks).map(d => [d.id, { ks: d.ks, cond: d.cond }]));
-  const items = merge(got.biz, got.semas).concat(got.mss, got.ks).map(d => ({ ...d, ...(ks.get(d.id) || {}), ...(mss.has(d.id) ? { mss: mss.get(d.id) } : {}), first: (prevMap.get(d.id) || {}).first || TODAY })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const items = merge(got.biz, got.semas).concat(got.mss, got.ks).map(d => { if (d.src === "K-Startup") return d; const { mss, ks, cond, ...o } = d; return o; }).map(d => ({ ...d, ...(ks.get(d.id) || {}), ...(mss.has(d.id) ? { mss: mss.get(d.id) } : {}), first: (prevMap.get(d.id) || {}).first || TODAY })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (!items.length || !Object.values(sources).some(s => s.ok)) { console.error("모두 실패 — 기존 파일을 그대로 둡니다"); process.exit(1); }
   fs.mkdirSync(new URL("../data/", import.meta.url), { recursive: true });
   /* 공고 하나를 한 줄로 — 저장소에는 바뀐 줄만 쌓임 */
