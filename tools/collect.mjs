@@ -243,6 +243,9 @@ export function parseKs(x) {
 /* 다른 곳에 올라온 같은 공고: 제목이 같거나, 마감이 같고 제목이 아주 비슷할 때 */
 export function findKs(d, list) {
   const k = mssKey(d.title), nums = t => (t.match(/20\d\d|\d+\s*[차기회]|[상하]반기/g) || []).join().replace(/\s/g, ""), ends = x => !d.end || !x.end || d.end === x.end;
+  /* 운영기관이나 지역마다 따로 내는 공고(예: [○○센터] 청년일자리도약장려금)는 제목이 같아도 다른 공고 */
+  const tag = (/^\s*\[([^\]]+)\]/.exec(d.title) || [])[1], sido = (d.cond || {}).sido || [];
+  if (sido.length) list = list.filter(x => { const s = [x.title, x.dept, x.org, x.summary].join(" "); return tag ? s.includes(tag) : !/^\s*\[[^\]]+\]/.test(x.title) || sido.some(r => x.title.includes(r)); });
   return list.find(x => mssKey(x.title) === k && k.length > 7 && ends(x)) || list.filter(x => x.end && x.end === d.end && nums(x.title) === nums(d.title)).map(x => [alike(mssKey(x.title), k), x]).filter(v => v[0] >= .78).sort((a, b) => b[0] - a[0]).map(v => v[1])[0];
 }
 async function collectKs(others) {
