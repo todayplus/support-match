@@ -3,6 +3,8 @@
  *   MX.read(공고)            공고 글에서 지원 조건을 읽어 정리
  *   MX.judge(고객사, 공고)   { v:"ok"|"ask"|"no", why:[{k,v,t,q}], score, tags }
  *
+ * 공고에 cond(K-Startup이 항목으로 준 지역·창업 기간·연령·대상)가 있으면 글과 함께 본다. 등록 기관이 대충 고른 값도 있어, 글과 항목이 어긋나면 "확인 필요".
+ *
  * 원칙: 글에서 분명히 어긋날 때만 "안 맞음". 애매하거나 고객사 정보가 비어 있으면 "확인 필요"로 두고 근거 문장(q)을 보여 준다.
  */
 (function (root, make) { const m = make(); if (typeof module === "object" && module.exports) module.exports = m; else root.MX = m; })
@@ -85,6 +87,9 @@ const NEEDS = {
   cost: ["비용 덜기", /사회보험료|고용보험료|산재보험|카드수수료|전기요금|배달|공제|노란우산|에너지\s*(효율|절감|바우처)|환경\s*개선|시설\s*개선|안전/]
 };
 
+/* K-Startup의 지원 분야 → 지원 유형 */
+const KIND = [[/시설|공간|보육/, "space"], [/사업화/, "biz"], [/멘토링|교육/, "edu"], [/글로벌|해외/, "exp"], [/판로/, "mkt"], [/인력/, "hr"], [/기술개발/, "rnd"], [/융자|보증/, "fund"]];
+
 /* ---------- 업종·분야 ---------- */
 const INDS = {
   mfg: ["제조", /제조(업|기업|업체|사|\s*중소|\s*분야|현장)?|공장\s*(등록|을|과|소재)|뿌리(산업|기업|기술)|소부장|소재ㆍ부품|금형|주조|용접/],
@@ -112,7 +117,7 @@ const TRAITS = {
   disabled: ["장애인기업", /장애인\s*(기업|예비|창업|대표)|중증장애인\s*생산/],
   youth: ["청년 대표(만 39세 이하)", /청년\s*(예비|창업|기업|소상공인|대표|CEO|사업자|상인|농업인)|(대표자|창업자|대표).{0,14}(만\s*)?(34|39)\s*세\s*이하|(18|19)세\s*(이상)?\s*[~∼-]?.{0,8}(34|39)세/],
   senior: ["중장년 대표(만 40세 이상)", /(중장년|시니어|신중년)\s*(예비|창업|기업|기술창업)|만?\s*(40|50)세\s*이상.{0,12}(예비|창업|대표)/],
-  venture: ["벤처기업", /벤처\s*(기업)?\s*(확인|인증)|(^|[^소가-힣])벤처기업(?!부)/],
+  venture: ["벤처기업", /벤처\s*(기업)?\s*(확인|인증)|(^|[^소가-힣])(?<!중소[ㆍ·,\s]{1,3})벤처기업(?!부)/],
   inno: ["이노비즈", /이노비즈|기술혁신형\s*중소기업/],
   main: ["메인비즈", /메인비즈|경영혁신형\s*중소기업/],
   lab: ["기업부설연구소·전담부서", /부설\s*연구소|연구개발\s*전담부서|연구소\s*인정서/],
@@ -148,7 +153,8 @@ function ages(s) {
   const num = "(\\d{1,2})\\s*(년|개월)";
   const add = (m, min, max) => out.push({ min, max, q: quote(s, m.index, m[0].length) });
   const y = (n, u) => u === "개월" ? n / 12 : +n;
-  let t = s;
+  /* '입주 후 3개월 이내 사업자등록' 같은 앞으로의 기한은 업력이 아님 */
+  let t = s.replace(/(입주|입점|선정|협약|계약|개시일)[^.○●□※☞\n]{0,20}?\d+\s*개월\s*(이내|미만|이하)|사업자\s*등록[을를은이]?\s*\d+\s*개월\s*(이내|미만|이하)/g, m => "#".repeat(m.length));
   t = t.replace(new RegExp(ex + "[^.○●□※☞]{0,18}?" + num + "\\s*(초과|이상)\\s*[^0-9.]{0,6}" + num + "\\s*(이내|미만|이하)", "g"), (...a) => { add({ index: a[a.length - 2], 0: a[0] }, y(a[2], a[3]), y(a[5], a[6])); return "#".repeat(a[0].length); });
   t.replace(new RegExp(ex + "[^.○●□※☞]{0,18}?" + num + "\\s*(이내|미만|이하|이상|초과|경과)", "g"), (...a) => {
     if (/고용|채용|출산/.test(a[0])) return a[0];
@@ -208,6 +214,14 @@ function read(n) {
     for (const k in SGG) for (const g of SGG[k]) if (g.length > 2 && (w.includes(g) || w.includes(g.slice(0, -1)))) at.push(k + " " + g);
     if (at.length === 1) { f.sido = [at[0].split(" ")[0]]; f.center = at; f.fromTitle = true; }
   }
+  const K = n.cond || null; f.cond = K;
+  if (K && K.sido.length && !regionOf(n).length) { f.sido = uniq(K.sido.concat(/소재|거주|권역|관내|주소|(경인|대경|동남|호남|충청|수도)권/.test(T.slice(0, 300)) ? sidosIn(T.slice(0, 300).replace(/경인권/g, "경기 인천")) : [])); f.fromTitle = false; }
+  /* 전국으로 표시됐지만 제목·대상에 시·군·구가 나오는 공고 */
+  if (K && !K.sido.length && !f.sido.length) {
+    const s = title.slice(0, 40) + " \n" + T.slice(0, 160), at = [];
+    for (const k in SGG) for (const g of SGG[k]) if (g.length > 2 && (new RegExp("(^|[^가-힣])" + g + "(?!장)").test(s) || new RegExp("\\(" + g.slice(0, -1) + "\\)|(^|[^가-힣])" + g.slice(0, -1) + "\\s*(소재|관내)").test(s))) at.push(k + " " + g);
+    if (at.length === 1) { f.sido = [at[0].split(" ")[0]]; f.cityOnly = at; f.sidoSoft = true; }
+  }
   if (local && f.fromTitle) { f.near = true; f.fromTitle = false; }
   const outside = /(타\s*지역|타지역|관외|타\s*시도).{0,24}(가능|참여|신청|포함|기업도)|지역\s*(제한\s*없|무관)|소재지\s*(제한\s*없|무관)|전국\s*(소재|중소|기업|단위)/.exec(body);
   f.anywhere = outside ? quote(body, outside.index, outside[0].length) : "";
@@ -222,17 +236,19 @@ function read(n) {
   f.sgg = f.sido.length ? sggIn(afterTag.slice(0, 14), f.sido) : [];
   if (!f.sgg.length && f.sido.length && T && !/도내|시\s*전역|전\s*시군/.test(T.slice(0, 160)))
     f.sgg = sggIn(T.slice(0, 260).replace(/[^가-힣 ]/g, " "), f.sido).filter(x => new RegExp(x.split(" ")[1].slice(0, -1) + "(시|군|구)?\\s*(관내|소재|에|내|지역|로|안|의|를|이|\\(|에서)").test(T));
-  if (f.center) f.sgg = [];
+  if (f.center) f.sgg = []; if (f.cityOnly) f.sgg = f.cityOnly;
   if (/^\s*[-○●□*]?\s*(서울특별시|[가-힣]{2}광역시|[가-힣]{2,4}특별자치[시도]|경기도|[가-힣]{3}도)\s*(내\s*)?(소상공인|소공인|중소기업|기업)/.test(T)) { f.sidoSoft = false; f.fromTitle = false; }
   const had = T.replace(/※[^\n]*/g, " ").match(/[^\n]{0,40}(지정된|지정받은|(^|[^미])선정된|추천받은|[^미]선정\s*기업(?![은에이의]))[^\n]{0,24}/);
+  if (K && K.sido.length) { f.sidoSoft = false; f.fromTitle = false; }
   f.had = had && T.replace(/※[^\n]*/g, " ").indexOf(had[0]) < 220 ? had[0].trim() : "";
   f.regQ = (hit(/[^.○●□※☞-]{0,30}(소재|관내|도내|시내|구내|둔|거주)[^.○●□※☞-]{0,14}/, T) || {}).q || "";
+  if (K && !f.regQ && K.sido.length) f.regQ = "K-Startup 표시: 지역 " + K.sido.join("·");
   /* 누구를 뽑는 공고인가 */
   const forFirms = /참여\s*기업|수혜\s*기업|지원\s*기업|희망\s*기업|신청\s*기업|소상공인\s*(모집|\d차)|소공인\s*모집/.test(title);
-  const agency = hit(/(운영|교육|전문|위탁|수행|관리|평가|심화\s*교육)\s*기관[^,]{0,12}(모집|선정|등록|신청|공모)|운영사업자|수행사\s*(모집|선정)|용역|평가\s*위원|강사\s*모집|컨설턴트\s*모집|전문가\s*(모집|등록)|멘토\s*모집|위탁\s*운영/, title);
-  const lead = hit(/주관\s*기관|공급\s*(기업|업체)|운영사/, title);
+  const agency = hit(/(멘토|운영|교육|전문|위탁|수행|관리|평가|심화\s*교육)\s*기관[^,]{0,12}(모집|선정|등록|신청|공모)|운영사업자|수행사\s*(모집|선정)|용역|평가\s*위원|강사\s*모집|컨설턴트\s*모집|전문가\s*(모집|등록)|멘토\s*모집|위탁\s*운영/, title);
+  const lead = hit(/주관\s*기관|공급\s*(기업|업체)|운영사(?!업)/, title);
   f.agency = agency && !forFirms ? agency.q : ""; f.lead = !f.agency && lead && !forFirms ? lead.q : "";
-  const person = hit(/구직자|교육생|수강생|취업|채용\s*공고|서포터즈|체험단|시민|근로자\s*모집|참여자\(멘티\)|인턴\s*모집/, title);
+  const person = hit(/구직자|대학\s*\(?원?\)?생|교육생|수강생|취업|채용\s*공고|서포터즈|체험단|시민|근로자\s*모집|참여자\(멘티\)|인턴\s*모집/, title);
   f.person = person && !/기업/.test(title) ? person.q : "";
   /* 규모 */
   const S = {}, B = body;
@@ -259,6 +275,9 @@ function read(n) {
     const soft = /우대|가점|우선|포함|가능|등(?![록])|도\s*(참여|신청)|및|또는|,|ㆍ|\//.test(near.replace(h.m[0], " "));
     f.traits[k] = { q: h.q, soft: soft || f.or, title: TRAITS[k][1].test(title) };
   }
+  f.startup = /창업|스타트업|초기\s*기업/.test(title + " " + T);
+  if (K && K.young && !(f.traits.youth && !f.traits.youth.soft)) f.traits.youth = { q: "K-Startup 표시: 대표 연령 만 39세 이하", soft: false, title: false };
+  if (K && K.old && !f.traits.senior) f.traits.senior = { q: "K-Startup 표시: 대표 연령 만 40세 이상", soft: false, title: false };
   /* 업종: 제목·지원대상에서 */
   f.ind = {};
   for (const k in INDS) { const a = INDS[k][1].test(title), h = T ? hit(INDS[k][1], T.slice(0, 500)) : null; if (a || h) {
@@ -272,6 +291,7 @@ function read(n) {
   const G = title + " " + (n.field || n.cat || "") + " " + p.give + " " + (p.give ? "" : p.intro);
   f.needs = Object.keys(NEEDS).filter(k => NEEDS[k][1].test(G));
   f.main = Object.keys(NEEDS).filter(k => NEEDS[k][1].test(title));
+  if (K) { const w = KIND.filter(x => x[0].test(K.kind || "")).map(x => x[1]); f.needs = uniq(f.needs.concat(w)); f.main = uniq(f.main.concat(w)); }
   f.money = money(p.give || p.intro);
   f.all = (title + " " + flat(n.summary) + " " + (n.dept || "") + " " + (n.org || n.agency || "") + " " + (n.field || n.cat || "") + " " + (n.tags || []).join(" ")).toLowerCase();
   cache.set(n, f); return f;
@@ -284,8 +304,9 @@ function years(c, day) {
   return (b - a) / 864e5 / 365.2425;
 }
 const fmtY = y => y < 1 ? Math.max(0, Math.floor(y * 12)) + "개월" : Math.floor(y) + "년";
+const ro = s => { const j = (s.charCodeAt(s.length - 1) - 44032) % 28; return j > 0 && j !== 8 ? "으로" : "로"; };
 function judge(c, n, day) {
-  const f = read(n), why = [], add = (k, v, t, q) => why.push({ k, v, t, q: q || "" });
+  const f = read(n), K = f.cond, why = [], add = (k, v, t, q) => why.push({ k, v, t, q: q || "" });
   day = day || new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
   const pre = c.size === "pre", traits = c.traits || [], inds = c.inds || [];
   const places = [c.region, ...(c.more || [])].filter(Boolean).map(s => { const [a, b] = s.split(" "); return { a, b: b || "" }; });
@@ -295,6 +316,7 @@ function judge(c, n, day) {
   else if (f.lead) add("모집 대상", "ask", "주관기관·공급기업을 뽑는 공고일 수 있음", f.lead);
   if (f.had && !f.agency && !f.lead) add("모집 대상", "ask", "이미 지정·선정된 곳만 받는지 확인", f.had);
   if (f.person) add("모집 대상", "ask", "개인을 모집하는 공고일 수 있음", f.person);
+  else if (K && !K.firm && !pre) add("모집 대상", "ask", "기업이 아닌 개인·학교 대상으로 표시됨", "K-Startup 표시: 신청 대상에 기업 없음");
 
   /* 지역 */
   if (f.sido.length) {
@@ -310,7 +332,10 @@ function judge(c, n, day) {
       else if (open.length) add("지역", "ask", name + " 대상 — 고객사 시·군·구를 넣으면 판정할 수 있음", q);
       else if (f.anywhere) add("지역", "ask", name + " 공고지만 다른 지역도 될 수 있음", f.anywhere);
       else if (f.sidoSoft || f.fromTitle) add("지역", "ask", name + " 관련 공고 — 소재지 조건 확인", q);
-      else if (/이전\s*(예정|희망|기업|을)|기업\s*유치/.test(f.body)) add("지역", "ask", name + "로 옮길 예정인 기업도 될 수 있음", q);
+      else if (/이전\)?\s*(예정|희망|기업|을|(이\s*)?가능)|기업\s*유치/.test(f.body)) add("지역", "ask", name + ro(name) + " 옮길 예정인 기업도 될 수 있음", q);
+      else if (K && !K.sido.length) add("지역", "ask", name + " 관련 공고지만 K-Startup에는 전국으로 표시됨", q);
+      else if (K && /공간/.test(K.kind) && same.length) add("지역", "ask", name + "에 입주하는 공고", q);
+      else if (K && /공간/.test(K.kind)) add("지역", "no", name + "에 입주할 곳을 뽑는 공고 (고객사는 " + places.map(p => (p.a + " " + p.b).trim()).join(", ") + ")", q);
       else add("지역", "no", (f.center ? f.center[0] : name) + " 대상 (고객사는 " + places.map(p => (p.a + " " + p.b).trim()).join(", ") + ")", q);
     }
   } else if (f.nonCap && places.length) {
@@ -319,12 +344,30 @@ function judge(c, n, day) {
   else add("지역", "ok", "지역 제한이 적혀 있지 않음");
 
   /* 창업 여부와 업력 */
-  if (pre) {
+  const KQ = K ? "K-Startup 표시: 창업 기간 " + [K.pre ? "예비창업자" : "", K.years.length ? K.years.map(x => x + "년").join("·") + " 미만" : ""].filter(Boolean).join(", ") : "", top = K && K.years.length ? K.years[K.years.length - 1] : 0;
+  /* 표시된 구간이 1년 미만부터가 아니면(예: 5년·7년 미만) 그 앞 구간은 대상이 아닐 수 있음 */
+  const low = K && !K.pre && K.years.length > 1 && K.years[0] > 1 ? ({ 2: 1, 3: 2, 5: 3, 7: 5, 10: 7 })[K.years[0]] || 0 : 0;
+  if (pre && K && (K.pre || top)) {
+    if (K.pre && !f.size.pre && (f.size.sme || f.size.micro || f.size.large)) add("업력", "ask", "K-Startup에는 예비창업자도 되는 것으로 표시됨 — 공고문 확인", KQ);
+    else if (K.pre) add("업력", "ok", "예비창업자 가능", KQ);
+    else if (f.size.pre) add("업력", "ask", "예비창업자가 되는지 확인 — 글과 K-Startup 표시가 다름", KQ);
+    else add("업력", "no", "창업한 기업 대상", KQ);
+  } else if (pre) {
     if (f.size.pre) add("업력", "ok", "예비창업자 가능");
     else if (/개인(?!정보|서비스|사업자|위치|용)/.test(f.body)) add("업력", "ask", "개인도 되는지 확인", (hit(/개인(?!정보|서비스|사업자|위치|용)/, f.body) || {}).q);
     else if (f.size.firm || f.size.sme || f.size.micro || f.age.length) add("업력", "no", "사업자등록을 한 기업 대상", f.target.slice(0, 80));
     else add("업력", "ask", "예비창업자가 되는지 확인");
-  } else if (f.preOnly) add("업력", "no", "예비창업자만 대상", f.preOnly);
+  } else if (f.preOnly && !top) add("업력", "no", "예비창업자만 대상", f.preOnly);
+  else if (K && K.pre && !top) add("업력", f.age.length || f.size.sme || f.size.micro ? "ask" : "no", "예비창업자 대상", KQ);
+  else if (K && top && !f.age.length) {
+    const y = years(c, day);
+    /* 창업 기간을 모두 고른 공고: 창업을 내세우지 않으면 업력을 따지지 않는 것으로 봄 */
+    if (K.years.length > 5 && !f.startup) add("업력", "ok", "창업 기간을 따지지 않음", KQ);
+    else if (y == null) { if (top < 10) add("업력", "ask", "창업 " + top + "년 미만 — 고객사 설립일이 비어 있음", KQ); }
+    else if (y >= top) add("업력", top < 10 ? "no" : "ask", "창업 " + top + "년 미만" + (top < 10 ? "" : "까지 표시됨 — 그 이상도 되는지 확인") + " (현재 " + fmtY(y) + ")", KQ);
+    else if (y < low) add("업력", "ask", "창업 " + low + "년이 지난 기업 대상일 수 있음 (현재 " + fmtY(y) + ")", KQ);
+    else add("업력", "ok", "창업 " + top + "년 미만 (현재 " + fmtY(y) + ")", KQ);
+  }
   else if (f.age.length) {
     const y = years(c, day);
     const say = a => (a.min != null ? (a.min < 1 ? a.min * 12 + "개월" : a.min + "년") + " 이상" : "") + (a.max != null ? (a.min != null ? " " : "") + (a.max < 1 ? a.max * 12 + "개월" : a.max + "년") + " 이내" : "");
@@ -332,7 +375,10 @@ function judge(c, n, day) {
     if (y == null) add("업력", "ask", txt + " — 고객사 설립일이 비어 있음", f.age[0].q);
     else {
       const fit = f.age.filter(a => (a.min == null || y >= a.min) && (a.max == null || y < a.max));
-      if (fit.length) add("업력", fit.length === f.age.length || f.age.length === 1 ? "ok" : "ask", txt + " (현재 " + fmtY(y) + ")", fit[0].q);
+      const over = top && y >= top && top < 10;
+      if (fit.length && over) add("업력", "ask", txt + " (현재 " + fmtY(y) + ") — K-Startup 표시와 다름", KQ);
+      else if (!fit.length && top && y < top && y >= low) add("업력", "ask", txt + " (현재 " + fmtY(y) + ") — K-Startup에는 창업 " + top + "년 미만까지로 표시됨", f.age[0].q);
+      else if (fit.length) add("업력", fit.length === f.age.length || f.age.length === 1 ? "ok" : "ask", txt + " (현재 " + fmtY(y) + ")", fit[0].q);
       else add("업력", f.age.length > 1 || f.ageAlt || (f.or && f.size.firm && !f.size.pre) ? "ask" : "no", txt + " (현재 " + fmtY(y) + ")", f.age[0].q);
     }
   }

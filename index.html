@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>지원사업 매칭</title>
-<meta name="description" content="고객사 조건을 등록해 두면 기업마당·소상공인24 공고 가운데 맞는 지원사업을 골라 주는 앱">
+<meta name="description" content="고객사 조건을 등록해 두면 기업마당·소상공인24·중소벤처기업부·K-Startup 공고 가운데 맞는 지원사업을 골라 주는 앱">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#14352b">
 <link rel="manifest" href="manifest.webmanifest">
@@ -371,7 +371,7 @@ function openSet(){open(`<div class="dh"><h2>설정·백업</h2><button class="b
  <label class="f"><span>안내 메일의 보내는 사람</span><input type="text" id="snd" value="${esc(CFG.sender)}" placeholder="예) ○○특허 홍길동 이사"></label>
  <label class="f" ${window.PREVIEW?"hidden":""}><span>주소 읽기 워커 <small>선택. 비워 두면 Jina Reader로 읽습니다</small></span><input type="text" id="wrk" inputmode="url" value="${esc(CFG.reader||"")}" placeholder="https://이름.계정.workers.dev"></label>
  <section${window.PREVIEW?" hidden":""}><h3>백업</h3><p class="desc">고객사 정보와 진행 상태는 이 브라우저에만 저장됩니다. 다른 PC나 휴대폰에서 쓰려면 파일로 내보낸 뒤 그 기기에서 가져오세요. 인터넷 사용 기록을 지우면 함께 지워지니 가끔 내보내 두시는 것이 좋습니다.</p><div class="row" style="margin-top:10px"><button class="btn" id="exp" type="button">파일로 내보내기</button><button class="btn" id="imp" type="button">파일 가져오기</button><input type="file" id="fi" accept=".json,application/json" hidden></div></section>
- <section><h3>공고 출처</h3><p class="desc">기업마당(중진공 등 중앙부처·지자체 공고), 소상공인24, 중소벤처기업부 사업공고를 매일 두 번 모읍니다. 같은 공고는 하나로 합칩니다. 판정은 공고 요약을 보고 한 것이라 신청 전에 공고문을 꼭 확인해 주세요.</p>${META&&META.sources?`<p class="desc" style="margin-top:6px">${Object.entries(META.sources).map(([k,s])=>`${{biz:"기업마당",semas:"소상공인24",mss:"중소벤처기업부"}[k]||k} ${s.detail&&s.detail.same!=null?`신청 중 ${s.detail.seen}건 가운데 ${s.detail.same}건은 이미 있어 합치고 ${s.count}건 추가`:(+s.count||0).toLocaleString()+"건"}${s.ok===false?" (이번에 못 받음: "+esc(s.error)+")":""}${s.detail&&s.detail.left?" · 상세를 아직 못 읽은 공고 "+s.detail.left+"건":""}`).join("<br>")}</p>`:""}</section></div>`);
+ <section><h3>공고 출처</h3><p class="desc">기업마당(중진공 등 중앙부처·지자체 공고), 소상공인24, 중소벤처기업부 사업공고, K-Startup 창업 공고를 매일 두 번 모읍니다. 같은 공고는 하나로 합칩니다. 판정은 공고 요약을 보고 한 것이라 신청 전에 공고문을 꼭 확인해 주세요.</p>${META&&META.sources?`<p class="desc" style="margin-top:6px">${Object.entries(META.sources).map(([k,s])=>`${{biz:"기업마당",semas:"소상공인24",mss:"중소벤처기업부",ks:"K-Startup"}[k]||k} ${s.detail&&s.detail.same!=null?`신청 중 ${s.detail.seen}건 가운데 ${s.detail.same}건은 이미 있어 합치고 ${s.count}건 추가`:(+s.count||0).toLocaleString()+"건"}${s.ok===false?" (이번에 못 받음: "+esc(s.error)+")":""}${s.detail&&s.detail.left?" · 상세를 아직 못 읽은 공고 "+s.detail.left+"건":""}`).join("<br>")}</p>`:""}</section></div>`);
  $("#snd").oninput=e=>{CFG.sender=e.target.value.trim();LS.set("cfg",CFG)};
  $("#wrk").onchange=e=>{const v=e.target.value.trim();if(v&&!/^https:\/\/[\w.-]+\/?$/.test(v)){toast("https://로 시작하는 워커 주소만 넣어 주세요");e.target.value=CFG.reader||"";return}CFG.reader=v;LS.set("cfg",CFG);toast(v?"워커 주소를 저장했습니다":"Jina Reader로 읽습니다")};
  $("#exp").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({app:"support-match",v:1,at:new Date().toISOString(),clients:CL,picks:PK,seen:SEEN,cfg:CFG},null,1)],{type:"application/json"}));a.download="지원사업매칭_백업_"+today().replace(/-/g,"")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)};

@@ -1,18 +1,13 @@
-name: probe
+name: 임시 점검
 on:
   push:
-    branches: [main]
-    paths: ['tools/probe.mjs']
-permissions:
-  contents: read
+    paths: [tools/probe.mjs]
+permissions: { contents: read }
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 22 }
+      - uses: actions/checkout@v4
       - run: node tools/probe.mjs
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}

@@ -8,6 +8,9 @@
  *  · 중소벤처기업부  누리집 '사업공고'(최근 1년) 가운데 신청 중인 것. 위 두 곳에 이미 있으면 원문 주소만 이어 두고,
  *              없는 것만 새로 넣는다. 본문이 짧아 첨부 공고문(hwpx)에서 지원 대상을 읽음.
  *
+ *  · K-Startup(창업진흥원)  공공데이터포털 API. 지역·창업 기간·대표 연령·신청 대상이 항목으로 나뉘어 와 cond 에 담는다.
+ *              다른 곳에 이미 있는 공고면 새로 넣지 않고 cond 와 주소만 이어 둔다. 인증키는 저장소 비밀값 DATA_GO_KR_KEY.
+ *
  * 한 곳이 실패하면 그곳은 직전 데이터를 그대로 두고 sources.<곳>.error 에 까닭을 남긴다.
  * 수집 방식은 todayplus/semas-kosmes 의 수집기를 넓힌 것.
  */
@@ -220,6 +223,42 @@ async function collectMss(prevMap, others) {
   return { items, same, detail: { seen: live.length - over, same: dup, fail } };
 }
 
+/* ---------- K-Startup (공공데이터포털 15125364) ---------- */
+const KS = "https://apis.data.go.kr/B552735/kisedKstartupService02/getAnnouncementInformation02";
+const plain = s => { const t = bodyText(dec(String(s || "").replace(/\r/g, ""))); return /^.{0,24}(공고문?|홈페이지|첨부\s*파일)\s*(을|를)?\s*(참고|참조)\S*$/.test(t) ? "" : t; };
+/* 항목값 → 판정에 쓸 조건. years 는 표시된 창업 기간(년 미만) 목록 */
+export function ksCond(x) {
+  const has = (k, w) => String(x[k] || "").includes(w), years = [...String(x.biz_enyy || "").matchAll(/(\d+)\s*년\s*미만/g)].map(m => +m[1]).sort((a, b) => a - b), r = String(x.supt_regin || "").trim();
+  const sido = /전국/.test(r) || !r ? [] : r.replace(/전남\s*광주/g, "전남,광주").split(/[,·ㆍ\s]+/).filter(Boolean);
+  const c = { sido, pre: has("biz_enyy", "예비창업자"), years, firm: has("aply_trgt", "일반기업") || has("aply_trgt", "1인 창조기업"), kind: dec(dec(x.supt_biz_clsfc || "")) };
+  if (x.biz_trgt_age && !has("biz_trgt_age", "만 40세 이상")) c.young = 1; else if (x.biz_trgt_age && !has("biz_trgt_age", "만 39세 이하")) c.old = 1;
+  return c;
+}
+export function parseKs(x) {
+  const http = u => { u = dec(String(u || "")).trim(); return /^https?:\/\/\S+$/i.test(u) ? u : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(u) && !u.includes("@") ? "https://" + u : ""; }, line = s => txt(dec(s || ""));
+  const T = plain(x.aply_trgt_ctnt), G = plain(x.support_ctnt), how = [["온라인", x.aply_mthd_onli_rcpt_istc], ["이메일", x.aply_mthd_eml_rcpt_istc], ["방문", x.aply_mthd_vst_rcpt_istc], ["우편", x.aply_mthd_pssr_rcpt_istc], ["팩스", x.aply_mthd_fax_rcpt_istc], ["", x.aply_mthd_etc_istc]].map(([k, v]) => line(v) && (k ? k + " 접수(" + line(v) + ")" : line(v))).filter(Boolean).join(", ");
+  return { id: "K" + x.pbanc_sn, src: "K-Startup", title: line(x.biz_pbanc_nm), field: dec(dec(x.supt_biz_clsfc || "")), dept: x.sprv_inst === "민간" ? "민간" : "", org: line(x.pbanc_ntrp_nm), start: ymd(x.pbanc_rcpt_bgng_dt), end: ymd(x.pbanc_rcpt_end_dt), reg: ymd(x.pbanc_rcpt_bgng_dt),
+    url: http(x.detl_pg_url), summary: [clip(plain(x.pbanc_ctnt), 700), T ? "☞ " + clip(T, 900) : "", T && G ? "☞ " + clip(G, 700) : ""].filter(Boolean).join("\n\n"), method: clip(how, 300), contact: [line(x.biz_prch_dprt_nm), line(x.prch_cnpl_no)].filter(Boolean).join(" "), applyUrl: http(x.biz_gdnc_url), files: [], cond: ksCond(x) };
+}
+/* 다른 곳에 올라온 같은 공고: 제목이 같거나, 마감이 같고 제목이 아주 비슷할 때 */
+export function findKs(d, list) {
+  const k = mssKey(d.title), nums = t => (t.match(/20\d\d|\d+\s*[차기회]|[상하]반기/g) || []).join().replace(/\s/g, ""), ends = x => !d.end || !x.end || d.end === x.end;
+  return list.find(x => mssKey(x.title) === k && k.length > 7 && ends(x)) || list.filter(x => x.end && x.end === d.end && nums(x.title) === nums(d.title)).map(x => [alike(mssKey(x.title), k), x]).filter(v => v[0] >= .78).sort((a, b) => b[0] - a[0]).map(v => v[1])[0];
+}
+async function collectKs(others) {
+  const raw = (process.env.DATA_GO_KR_KEY || "").trim(); if (!raw) throw new Error("인증키가 없음 — 저장소 비밀값 DATA_GO_KR_KEY 를 확인");
+  const key = /%[0-9A-F]{2}/i.test(raw) ? decodeURIComponent(raw) : raw, all = new Map();
+  for (let p = 1; p <= 20; p++) {
+    const t = await get(KS + "?" + new URLSearchParams({ serviceKey: key, page: p, perPage: 100, returnType: "json", "cond[rcrt_prgs_yn::EQ]": "Y" })); let j; try { j = JSON.parse(t); } catch { throw new Error("응답 형식이 다름"); }
+    if (!Array.isArray(j.data)) throw new Error("응답에 공고가 없음" + (/"errMsg"\s*:\s*"([A-Z_ ]+)"/.exec(t) || ["", ""])[1].replace(/^/, " ")); j.data.forEach(x => all.set(x.pbanc_sn, x)); if (j.data.length < 100) break; await sleep(300);
+  }
+  if (all.size < 10) throw new Error("공고가 " + all.size + "건뿐 — 응답이 바뀌었을 수 있음");
+  const live = [...all.values()].map(parseKs).filter(d => d.title && d.url && (!d.end || d.end >= TODAY)), items = [], same = [];
+  for (const d of live) { const b = findKs(d, others); if (b) { same.push([b.id, { ks: d.url, cond: d.cond }]); console.log("  겹침", d.title, "=", b.title); } else items.push(d); }
+  console.log(`K-Startup: 받은 것 ${all.size}건, 신청 중 ${live.length}건, 이미 있던 것 ${same.length}건`);
+  return { items, same, detail: { seen: live.length, same: same.length } };
+}
+
 /* 여러 곳에 함께 올라온 공고는 하나로 (기업마당 것을 남기고 소상공인24·중기부 주소를 덧붙임) */
 export const titleKey = s => s.replace(/^\s*\[[^\]]*\]/, "").replace(/((변경|수정|추가|연장|재|모집|신청)\s*)*공고(문)?/g, "").replace(/[^가-힣a-zA-Z0-9]/g, "").toLowerCase();
 export function merge(biz, semas) {
@@ -230,10 +269,10 @@ export function merge(biz, semas) {
 
 async function main() {
   const prev = (() => { try { return JSON.parse(fs.readFileSync(OUT, "utf8")); } catch { return { items: [], sources: {} }; } })();
-  const prevMap = new Map(prev.items.map(d => [d.id, d])), sources = {}, got = {}; let same = null;
-  for (const [key, label, fn] of [["biz", "기업마당", () => collectBiz(prevMap)], ["semas", "소상공인24", collectSemas], ["mss", "중소벤처기업부", () => collectMss(prevMap, merge(got.biz, got.semas))]]) {
+  const prevMap = new Map(prev.items.map(d => [d.id, d])), sources = {}, got = {}, same = {};
+  for (const [key, label, fn] of [["biz", "기업마당", () => collectBiz(prevMap)], ["semas", "소상공인24", collectSemas], ["mss", "중소벤처기업부", () => collectMss(prevMap, merge(got.biz, got.semas))], ["ks", "K-Startup", () => collectKs(merge(got.biz, got.semas).concat(got.mss))]]) {
     const t0 = Date.now(), at = () => new Date().toISOString();
-    try { const r = await fn(); got[key] = r.items; if (r.same) same = r.same; sources[key] = { ok: true, at: at(), count: r.items.length, ...(r.detail ? { detail: r.detail } : {}), ms: Date.now() - t0 }; }
+    try { const r = await fn(); got[key] = r.items; if (r.same) same[key] = r.same; sources[key] = { ok: true, at: at(), count: r.items.length, ...(r.detail ? { detail: r.detail } : {}), ms: Date.now() - t0 }; }
     catch (e) {
       got[key] = prev.items.filter(d => d.src === label && (!d.end || d.end >= TODAY));
       const p = (prev.sources || {})[key] || {};
@@ -242,8 +281,9 @@ async function main() {
     }
     console.log(`${label}: ${got[key].length}건`);
   }
-  const mss = new Map(same || prev.items.filter(d => d.mss).map(d => [d.id, d.mss]));   // 이번에 중기부를 못 읽었으면 지난번에 이어 둔 주소를 씀
-  const items = merge(got.biz, got.semas).concat(got.mss).map(d => ({ ...d, ...(mss.has(d.id) ? { mss: mss.get(d.id) } : {}), first: (prevMap.get(d.id) || {}).first || TODAY })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const mss = new Map(same.mss || prev.items.filter(d => d.mss).map(d => [d.id, d.mss]));   // 이번에 중기부를 못 읽었으면 지난번에 이어 둔 주소를 씀
+  const ks = new Map(same.ks || prev.items.filter(d => d.ks).map(d => [d.id, { ks: d.ks, cond: d.cond }]));
+  const items = merge(got.biz, got.semas).concat(got.mss, got.ks).map(d => ({ ...d, ...(ks.get(d.id) || {}), ...(mss.has(d.id) ? { mss: mss.get(d.id) } : {}), first: (prevMap.get(d.id) || {}).first || TODAY })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (!items.length || !Object.values(sources).some(s => s.ok)) { console.error("모두 실패 — 기존 파일을 그대로 둡니다"); process.exit(1); }
   fs.mkdirSync(new URL("../data/", import.meta.url), { recursive: true });
   /* 공고 하나를 한 줄로 — 저장소에는 바뀐 줄만 쌓임 */

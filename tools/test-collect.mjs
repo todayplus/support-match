@@ -1,5 +1,5 @@
 /* 수집기의 글 해석 시험:  node tools/test-collect.mjs */
-import { parseMssList, parseMssView, sections, findSame, period } from "./collect.mjs";
+import { parseMssList, parseMssView, sections, findSame, findKs, parseKs, ksCond, period } from "./collect.mjs";
 let n = 0, bad = 0; const eq = (m, a, b) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) { bad++; console.log("✗", m, "\n  결과", JSON.stringify(a), "\n  기대", JSON.stringify(b)); } };
 const row = (no, t, team, num, term, reg) => `<tr class="" style="cursor: pointer;" onclick="doBbsFView('310','${no}','16010100','${no}');" title="${t}"> <td> 2241 </td> <td class="subject"> <a class="pc-detail" href="#view" title="${t}"> ${t} </a> <div class="tableInfoBox"> <dl> <dt>담당부서</dt> <dd> ${team} </dd> </dl> <dl> <dt>공고번호</dt> <dd> ${num} </dd> </dl> ${term ? `<dl> <dt>신청기간</dt> <dd> ${term} </dd> </dl>` : ""} </div> </td> <td class="attached-files"></td> <td>${reg}</td> <td>239</td> <td class="mobile"> <a href="#">${t}</a> </td> </tr>`;
 const L = parseMssList(`<table><tbody>${row("1073588", "2027년 모두의 창업 멘토기관 모집 수정공고", "청년정책과", "제2026-696호", "", "2026.12.24")}${row("1073477", "2027년도 5극3특 성장엔진 &amp; 사업화", "지역혁신정책과", "제2026–682호", "2027-01-11 ~ 2027-01-22", "2026.12.21")}</tbody></table>`).items;
@@ -21,4 +21,15 @@ eq("겹침: 지난해 것", same("2026년도 중소기업 정책자금 융자계
 eq("겹침: 괄호 제목", same("｢소상공인 경영안정 바우처 지원사업｣ 시행 수정 공고", "중소벤처기업부 공고 제2026–673호", "2026-12-31"), "d");
 eq("안 겹침: 지자체의 같은 이름", same("2027년 스마트공장 구축지원사업 모집 수정 공고", "제2026-695호", ""), "");
 eq("안 겹침: 차수가 다름", same("2027년 2차 창업성장기술개발사업 시행계획 공고", "제2027-10호", ""), "");
+/* K-Startup */
+const X = { biz_pbanc_nm: " [기관] 2027년 A&amp;B 입주기업 모집", pbanc_sn: 180001, pbanc_ctnt: "개요\r\n둘째 줄", aply_trgt: "일반기업,1인 창조기업", aply_trgt_ctnt: "창업 7년 이내 기업", biz_enyy: "7년미만,예비창업자,3년미만", biz_trgt_age: "만 20세 이상 ~ 만 39세 이하", supt_regin: "전남광주", supt_biz_clsfc: "시설ㆍ공간ㆍ보육", support_ctnt: "모집공고 참조", pbanc_ntrp_nm: "가나 재단", biz_prch_dprt_nm: "창업팀", prch_cnpl_no: "0212345678", pbanc_rcpt_bgng_dt: "20261224", pbanc_rcpt_end_dt: "20270118", detl_pg_url: "https://www.k-startup.go.kr/x?a=1&amp;b=2", aply_mthd_onli_rcpt_istc: null, aply_mthd_eml_rcpt_istc: "a@b.kr" };
+const kx = parseKs(X);
+eq("K-Startup: 제목·번호·기간", [kx.id, kx.title, kx.start, kx.end], ["K180001", "[기관] 2027년 A&B 입주기업 모집", "2026-12-24", "2027-01-18"]);
+eq("K-Startup: 조건", kx.cond, { sido: ["전남", "광주"], pre: true, years: [3, 7], firm: true, kind: "시설ㆍ공간ㆍ보육", young: 1 });
+eq("K-Startup: '공고 참조'뿐인 지원 내용은 뺌", kx.summary, "개요\n둘째 줄\n\n☞ 창업 7년 이내 기업");
+eq("K-Startup: 주소와 신청 방법", [kx.url, kx.method], ["https://www.k-startup.go.kr/x?a=1&b=2", "이메일 접수(a@b.kr)"]);
+eq("K-Startup: 전국", ksCond({ ...X, supt_regin: "전국", biz_trgt_age: "만 20세 미만,만 20세 이상 ~ 만 39세 이하,만 40세 이상" }).sido, []);
+const L2 = [B("p", "2027년 모두의 창업 프로젝트 멘토기관 모집 공고", "2027-01-14"), B("q", "2026년 안양대 창업보육센터 1차 입주기업 모집", "2026-12-31")];
+eq("K-Startup 겹침: 제목이 조금 다름", (findKs({ title: "2027년 「모두의 창업 프로젝트」 멘토기관 모집 수정공고", end: "2027-01-14" }, L2) || {}).id, "p");
+eq("K-Startup 안 겹침: 차수가 다름", findKs({ title: "2026년 안양대 창업보육센터 2차 입주기업 모집", end: "2026-12-31" }, L2), undefined);
 console.log(`수집기 시험 ${n}개 중 실패 ${bad}`); process.exit(bad ? 1 : 0);

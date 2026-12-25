@@ -1,4 +1,4 @@
-# 기업마당·소상공인24 공고를 하루 두 번 모아 data/notices.json 을 갱신합니다.
+# 기업마당·소상공인24·중소벤처기업부·K-Startup 공고를 하루 두 번 모아 data/notices.json 을 갱신합니다.
 name: collect-notices
 on:
   schedule:
@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: node tools/collect.mjs
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}   # 공공데이터포털 인증키
       - name: commit
         run: |
           git config user.name  "github-actions[bot]"
